@@ -55,8 +55,8 @@ def count_model_parameters(model_obj) -> int:
 class LogisticRegressionBaseline:
     """Minimal-parameter classical linear baseline."""
 
-    def __init__(self, random_state: int = 42):
-        self.model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000, random_state=random_state))
+    def __init__(self, random_state: int = 42, max_iter: int = 1000):
+        self.model = make_pipeline(StandardScaler(), LogisticRegression(max_iter=max_iter, random_state=random_state))
         self.name = "Logistic Regression"
 
     def fit(self, X, y):
@@ -118,8 +118,8 @@ class XGBoostBaseline:
 class MLPBaseline:
     """2-Layer Dense MLP (64-32) matching standard benchmark specification."""
 
-    def __init__(self, hidden_layer_sizes=(64, 32), random_state: int = 42):
-        self.model = MLPClassifier(hidden_layer_sizes=hidden_layer_sizes, max_iter=2000, random_state=random_state)
+    def __init__(self, hidden_layer_sizes=(64, 32), random_state: int = 42, max_iter: int = 2000):
+        self.model = MLPClassifier(hidden_layer_sizes=hidden_layer_sizes, max_iter=max_iter, random_state=random_state)
         self.name = "Classical MLP (64-32)"
 
     def fit(self, X, y):
