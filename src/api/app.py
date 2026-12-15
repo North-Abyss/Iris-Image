@@ -23,6 +23,7 @@ import torch
 from PIL import Image
 
 # Import quantum and classical components
+from classical.baselines import count_model_parameters
 from quantum.qutrit_model import QutritClassifier
 
 app = Flask(__name__)
@@ -56,21 +57,33 @@ def load_pipeline(target_dir: Optional[str] = None):
         if os.path.exists(weights_path):
             state_dict = torch.load(weights_path, map_location='cpu', weights_only=True)
             n_layers = state_dict['q_weights'].shape[0]
-            model = QutritClassifier(n_wires=8, n_layers=n_layers)
+            n_wires = state_dict['q_weights'].shape[1]
+            eval_path = os.path.join(model_dir, 'eval_data.pkl')
+            num_classes = 2
+            if os.path.exists(eval_path):
+                num_classes = int(joblib.load(eval_path).get('num_classes', 2))
+            model = QutritClassifier(n_wires=n_wires, n_layers=n_layers, num_classes=num_classes)
             model.load_state_dict(state_dict)
             model.eval()
             quantum_model = model
-            print(f"✅ Qutrit VQC loaded (Wires: 8, Layers: {n_layers}, Params: {n_layers * 8 * 3})")
+            print(f"✅ Qutrit VQC loaded (Wires: {n_wires}, Layers: {n_layers}, Classes: {num_classes}, Params: {n_layers * n_wires * 3})")
 
         # Load classical baselines
         baseline_files = {
-            "SVM (RBF)": "svm_(rbf)_baseline.pkl",
+            "Logistic Regression": "logistic_regression_baseline.pkl",
+            "SVM (RBF)": "svm_rbf_baseline.pkl",
             "Random Forest": "random_forest_baseline.pkl",
             "XGBoost": "xgboost_baseline.pkl",
+            "Classical MLP": "classical_mlp_64-32_baseline.pkl"
+        }
+        legacy_files = {
+            "SVM (RBF)": "svm_(rbf)_baseline.pkl",
             "Classical MLP": "mlp_(neural_network)_baseline.pkl"
         }
         for name, fname in baseline_files.items():
             fpath = os.path.join(model_dir, fname)
+            if not os.path.exists(fpath) and name in legacy_files:
+                fpath = os.path.join(model_dir, legacy_files[name])
             if os.path.exists(fpath):
                 try:
                     classical_baselines[name] = joblib.load(fpath)
@@ -150,32 +163,51 @@ def _process_pixels_and_predict(flat_pixels: np.ndarray) -> Dict[str, Any]:
     # Stage 5: Qutrit VQC Prediction
     with torch.no_grad():
         x_tensor = torch.tensor(X_comp.reshape(1, -1), dtype=torch.float32)
-        q_prob = float(quantum_model(x_tensor).item())
-        
-    pred_class = 1 if q_prob >= 0.5 else 0
-    conf_1 = q_prob
-    conf_0 = 1.0 - q_prob
-    
-    # Stage 6: Classical Baselines Comparison
+        q_out = quantum_model(x_tensor).cpu().numpy()
+
+    if getattr(quantum_model, "num_classes", 2) == 2:
+        q_prob = float(q_out.reshape(-1)[0])
+        pred_class = 1 if q_prob >= 0.5 else 0
+        conf_1 = q_prob
+        conf_0 = 1.0 - q_prob
+    else:
+        probs = q_out[0]
+        pred_class = int(np.argmax(probs))
+        q_prob = float(probs[pred_class])
+        conf_1 = float(probs[1]) if len(probs) > 1 else q_prob
+        conf_0 = float(probs[0])
+
+    # Stage 6: Classical Baselines Comparison (no silent Qutrit fallback)
     classical_res = {}
     for name, model in classical_baselines.items():
         try:
             c_p = int(model.predict(X_raw)[0])
-            c_prob = float(model.predict_proba(X_raw)[0, 1]) if hasattr(model, 'predict_proba') else (1.0 if c_p == 1 else 0.0)
+            c_prob = float(model.predict_proba(X_raw)[0, pred_class if getattr(quantum_model, "num_classes", 2) > 2 else 1]) if hasattr(model, 'predict_proba') else (1.0 if c_p == 1 else 0.0)
             classical_res[name] = {
                 "prediction": c_p,
                 "confidence_1": round(c_prob, 4),
                 "confidence_0": round(1.0 - c_prob, 4)
             }
-        except Exception:
-            classical_res[name] = {"prediction": pred_class, "confidence_1": round(conf_1, 4), "confidence_0": round(conf_0, 4)}
-            
-    # SHAP Spatial Attribution (Empirical Stroke Importance from model weights)
-    shap_reference = [0.042, 0.081, 0.038, 0.065, 0.174, 0.052, 0.071, 0.186, 0.049, 0.058, 0.162, 0.035]
-    shap_grid = [[round(shap_reference[r * 3 + c] * (1.2 if X_bin[r * 3 + c] == 1 else 0.6), 3) for c in range(3)] for r in range(4)]
-    
+        except Exception as exc:
+            classical_res[name] = {"error": str(exc)}
+
+    # Stage 7: Live Batched Quantum Perturbation Attribution across all 12 features
+    perturbed = np.repeat(X_raw, 12, axis=0)
+    baseline_val = preprocessor.imputer.statistics_ if hasattr(preprocessor.imputer, "statistics_") else np.zeros(12)
+    for i in range(12):
+        perturbed[i, i] = baseline_val[i]
+    pert_comp = preprocessor.transform(perturbed)
+    with torch.no_grad():
+        pert_out = quantum_model(torch.tensor(pert_comp, dtype=torch.float32)).cpu().numpy()
+    if getattr(quantum_model, "num_classes", 2) == 2:
+        diffs = np.abs(q_prob - pert_out.reshape(-1))
+    else:
+        diffs = np.abs(q_prob - pert_out[:, pred_class])
+    shap_grid = [[round(float(diffs[r * 3 + c]), 4) for c in range(3)] for r in range(4)]
+
+    mlp_params = count_model_parameters(classical_baselines["Classical MLP"]) if "Classical MLP" in classical_baselines else 2945
     elapsed_ms = round((time.time() - start_time) * 1000, 1)
-    
+
     return {
         "status": "success",
         "prediction": pred_class,
@@ -191,9 +223,9 @@ def _process_pixels_and_predict(flat_pixels: np.ndarray) -> Dict[str, Any]:
             "wires_before": 12,
             "wires_after": 8,
             "wire_reduction_pct": 33.33,
-            "quantum_params": 72,
-            "classical_mlp_params": 2977,
-            "param_reduction_pct": 97.58
+            "quantum_params": int(sum(p.numel() for p in quantum_model.parameters())),
+            "classical_mlp_params": mlp_params,
+            "param_reduction_pct": round((1.0 - 72.0 / max(1, mlp_params)) * 100, 2)
         },
         "classical_comparison": classical_res,
         "shap_attribution": shap_grid

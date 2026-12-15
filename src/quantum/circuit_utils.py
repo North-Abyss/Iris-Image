@@ -1,38 +1,23 @@
-import numpy as np
+"""Quantum circuit utilities for qutrit (d=3) and matched qubit (d=2) classifiers."""
 import pennylane as qml
 
-def csum_matrix() -> np.ndarray:
-    """
-    Returns the 9x9 unitary matrix for the Qutrit CSUM (Controlled-SUM) gate.
-    Action: |a, b> -> |a, (a + b) mod 3>
-    """
-    U = np.zeros((9, 9), dtype=complex)
-    for a in range(3):
-        for b in range(3):
-            # Input basis state index
-            in_idx = a * 3 + b
-            # Output basis state index
-            out_b = (a + b) % 3
-            out_idx = a * 3 + out_b
-            U[out_idx, in_idx] = 1.0
-    return U
 
-def get_observable(wire: int):
-    """
-    Returns the Gell-Mann lambda_3 observable for a given wire.
-    This corresponds to the diagonal generator diag(1, -1, 0).
-    """
-    return qml.GellMann(wires=wire, index=3)
+def get_observable(wire: int, index: int = 3):
+    """Return a diagonal Gell-Mann observable (index 3 or 8) for a qutrit wire."""
+    return qml.GellMann(wires=wire, index=index)
+
 
 def ring_entangle(n_wires: int):
-    """
-    Applies CSUM gates in a ring topology between adjacent qutrits.
-    """
+    """Apply native qutrit TAdd (Controlled-SUM) gates in a periodic ring topology."""
     if n_wires < 2:
         return
-        
-    csum = csum_matrix()
     for i in range(n_wires):
-        control = i
-        target = (i + 1) % n_wires
-        qml.QutritUnitary(csum, wires=[control, target])
+        qml.TAdd(wires=[i, (i + 1) % n_wires])
+
+
+def qubit_ring_entangle(n_wires: int):
+    """Apply CNOT gates in a periodic ring topology for the matched qubit baseline."""
+    if n_wires < 2:
+        return
+    for i in range(n_wires):
+        qml.CNOT(wires=[i, (i + 1) % n_wires])

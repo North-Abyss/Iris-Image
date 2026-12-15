@@ -1,0 +1,89 @@
+name: Qutrit vs Qubit Multi-Seed Benchmark Matrix
+
+on:
+  workflow_dispatch:
+    inputs:
+      epochs:
+        description: 'Training epochs per run'
+        required: false
+        default: '15'
+      n_train:
+        description: 'Training samples for 10-class tasks'
+        required: false
+        default: '500'
+      n_test:
+        description: 'Test samples for 10-class tasks'
+        required: false
+        default: '500'
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # MNIST 10-Class (2^3 -> 3^2 Radix Packing)
+          - { task: mnist_multiclass, feature_mode: dct_12, encoding: radix_pack, seed: 42 }
+          - { task: mnist_multiclass, feature_mode: dct_12, encoding: radix_pack, seed: 123 }
+          - { task: mnist_multiclass, feature_mode: dct_12, encoding: radix_pack, seed: 2027 }
+          # MNIST 10-Class (Native 3-Level Ternary Encoding)
+          - { task: mnist_multiclass, feature_mode: dct_12, encoding: native_ternary, seed: 42 }
+          - { task: mnist_multiclass, feature_mode: dct_12, encoding: native_ternary, seed: 123 }
+          - { task: mnist_multiclass, feature_mode: dct_12, encoding: native_ternary, seed: 2027 }
+          # Fashion-MNIST 10-Class (2^3 -> 3^2 Radix Packing)
+          - { task: fashion_multiclass, feature_mode: dct_12, encoding: radix_pack, seed: 42 }
+          - { task: fashion_multiclass, feature_mode: dct_12, encoding: radix_pack, seed: 123 }
+          - { task: fashion_multiclass, feature_mode: dct_12, encoding: radix_pack, seed: 2027 }
+          # Fashion-MNIST 10-Class (Native 3-Level Ternary Encoding)
+          - { task: fashion_multiclass, feature_mode: dct_12, encoding: native_ternary, seed: 42 }
+          - { task: fashion_multiclass, feature_mode: dct_12, encoding: native_ternary, seed: 123 }
+          - { task: fashion_multiclass, feature_mode: dct_12, encoding: native_ternary, seed: 2027 }
+          # Binary MNIST Sanity Check (3 seeds)
+          - { task: mnist_binary, feature_mode: bilinear, encoding: radix_pack, seed: 42 }
+          - { task: mnist_binary, feature_mode: bilinear, encoding: radix_pack, seed: 123 }
+          - { task: mnist_binary, feature_mode: bilinear, encoding: radix_pack, seed: 2027 }
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run benchmark job
+        env:
+          PYTHONPATH: src
+          PYTHONUNBUFFERED: '1'
+        run: |
+          mkdir -p outputs models
+          RUN_TAG="${{ matrix.task }}_${{ matrix.encoding }}_seed${{ matrix.seed }}"
+          python3 src/main.py \
+            --task "${{ matrix.task }}" \
+            --feature-mode "${{ matrix.feature_mode }}" \
+            --encoding "${{ matrix.encoding }}" \
+            --n-train "${{ github.event.inputs.n_train || '500' }}" \
+            --n-test "${{ github.event.inputs.n_test || '500' }}" \
+            --epochs "${{ github.event.inputs.epochs || '15' }}" \
+            --batch-size 64 \
+            --seed "${{ matrix.seed }}" \
+            --include-qubit \
+            --shap-samples 15 \
+            --run-name "${RUN_TAG}" | tee "outputs/log_${RUN_TAG}.txt"
+
+      - name: Upload downloadable benchmark artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-${{ matrix.task }}-${{ matrix.encoding }}-seed${{ matrix.seed }}
+          path: |
+            models/run_${{ matrix.task }}_${{ matrix.encoding }}_seed${{ matrix.seed }}/
+            outputs/log_${{ matrix.task }}_${{ matrix.encoding }}_seed${{ matrix.seed }}.txt
+          retention-days: 30
