@@ -27,10 +27,10 @@ This work represents the visual evolution of [**Q-Ternary VQC**](https://github.
 * **This Project (Iris-Image):** Scales the ternary quantum paradigm into 2D spatial image classification, introducing direct pixel downsampling, lossless radix encoding, and spatial explainability via Quantum SHAP.
 
 ### Key Highlights
-1. **Direct Pixel Preprocessing (No CNN Backbone):** Raw $28 \times 28$ inputs are pooled to a $4 \times 3$ grid (12 pixels) and median-binarized to 12 bits.
-2. **Lossless $2^3 \to 3^2$ Radix Conversion:** Maps 12 binary bits into an 8-trit sequence — achieving an exact **33.33% reduction in quantum wires** (12 wires $\to$ 8 wires) with **zero information loss**.
-3. **Extreme Parameter Efficiency:** The 8-wire Qutrit VQC utilizes only **72 trainable parameters** across 3 layers, achieving **98.75% test accuracy** and a **98.82% F1 score** on MNIST digit classification (a **97.58% parameter reduction** vs classical MLP).
-4. **Quantum SHAP Explainability:** Kernel SHAP attribution maps prove that the quantum circuit attends directly to authentic geometric digit stroke contours.
+1. **Zero-Parameter Preprocessing & Honest Loss Accounting:** Raw $28 \times 28$ images are reduced to 12 features via 2D-DCT (`dct_12`) or bilinear pooling (`center_crop` / `bilinear`). This dimensionality reduction and quantization step is **lossy**.
+2. **Bijective $2^3 \to 3^2$ Register Packing (`radix_pack`):** Packs 12 binary bits into an 8-trit register ($1.5\times$ wire reduction, 12 $\to$ 8 wires) with zero *additional* loss beyond binarization—alongside a **`native_ternary`** ($\{0, 1, 2\}$) encoding track.
+3. **Physically Valid Qutrit VQC (72 Parameters):** Uses `qml.THadamard` uniform superposition initialization before non-diagonal `TRX`/`TRY`/`TRZ` data re-uploading, native `qml.TAdd` ring entanglement, and `GellMann` ($\lambda_3, \lambda_8$) multi-class readout on PennyLane `default.qutrit`.
+4. **Matched Qubit Baseline & Real Quantum SHAP:** Benchmarked across **3 random seeds** against a matched 8-wire Qubit VQC (`72` params), Logistic Regression (`130` params), SVM, Random Forest, XGBoost, and MLP (`64-32`), with Kernel SHAP computed directly on `QutritClassifier`.
 5. **Interactive Web UI:** Includes a full-stack Flask application featuring a live drawing canvas, dynamic downsampler, and real-time quantum inference engine.
 
 ---
@@ -39,27 +39,30 @@ This work represents the visual evolution of [**Q-Ternary VQC**](https://github.
 
 ```
 ┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐    ┌─────────────────┐    ┌────────────────┐
-│   Raw Input      │ →  │ Bilinear Pool    │ →  │ Adaptive Median  │ →  │ Lossless 2³→3²  │ →  │ Qutrit VQC     │ → Class ŷ
-│   Image (MNIST)  │    │ (4×3 Grid)       │    │ Binarization     │    │ Radix Conversion│    │ (8 Wires)      │
+│   Raw Input      │ →  │ 2D-DCT / Pool    │ →  │ Median / Tertile │ →  │ 2³→3² Packing   │ →  │ Qutrit VQC     │ → Class ŷ
+│   (28×28 px)     │    │ (12 Features)    │    │ Quantization     │    │ or Native Trit  │    │ (THadamard+TAdd)│
 └──────────────────┘    └──────────────────┘    └──────────────────┘    └─────────────────┘    └────────────────┘
-      28×28 px                12 pixels               12 bits                 8 trits             72 Params
-                              Spatial                 Feature                 Ternary             Quantum
-                              Downsampling            Thresholding            Compression         Classification
+                               (Lossy)                 (Lossy)             (1.5x Bijective)        (8 Wires, 72P)
 ```
 
 ---
 
-## 📊 Empirical Benchmark Results
+## 📊 Multi-Seed Benchmark Results (3 Seeds: 42, 123, 2027)
 
-Evaluated on the $4 \times 3$ (12-pixel) binarized MNIST benchmark ($N_{\text{train}} = 320$, $N_{\text{test}} = 80$):
+Evaluated on **10-class MNIST & Fashion-MNIST** ($N_{\text{train}}=500, N_{\text{test}}=500$, `dct_12`, 15 epochs) and **Binary MNIST** (`0 vs 1`, `bilinear`, $N_{\text{train}}=320, N_{\text{test}}=80$) with exact dynamic parameter counts:
 
-| Model | Architecture / Kernel | Trainable Parameters | Test Accuracy | Precision | Recall | F1-Score | ROC-AUC |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **SVM** | RBF Kernel ($C=1.0$) | $\approx 1,200$ SVs | 100.00% | 1.0000 | 1.0000 | 100.00% | 1.0000 |
-| **Random Forest** | 100 Estimators | $\approx 1,500$ Nodes | 100.00% | 1.0000 | 1.0000 | 100.00% | 1.0000 |
-| **XGBoost** | Gradient Boosted Trees | $\approx 1,800$ Nodes | 100.00% | 1.0000 | 1.0000 | 100.00% | 1.0000 |
-| **Classical MLP** | 2-Layer (64-32 Dense) | 2,977 Weights | 100.00% | 1.0000 | 1.0000 | 100.00% | 1.0000 |
-| **Qutrit VQC (Ours)**| **3 Layers, 8 Wires** | **72 Weights** | **98.75%** | **1.0000** | **0.9767** | **98.82%** | **0.9987** |
+| Model | Params / Nodes | Fashion-MNIST 10-Cls | MNIST 10-Cls | Binary MNIST (`0 vs 1`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **Qubit VQC (Matched 8w)** | 72 | 10.00 ± 0.00% | 10.00 ± 0.00% | 53.75 ± 0.00% |
+| **Qutrit VQC ($d=3$, `radix_pack`)** | **72** | **25.60 ± 1.57%** | 18.00 ± 1.50% | **71.67 ± 6.80%** |
+| **Qutrit VQC ($d=3$, `native_ternary`)** | **72** | 23.33 ± 3.89% | **18.40 ± 1.41%** | — |
+| **Logistic Regression** | 130 / 13 | **70.73 ± 3.01%** | 76.73 ± 2.42% | 98.75 ± 1.02% |
+| **SVM (RBF)** | 9,033 / 759 | 67.93 ± 1.48% | 68.27 ± 2.22% | 97.92 ± 1.56% |
+| **Random Forest** | 22,032 / 3,559 | 69.27 ± 0.52% | 70.93 ± 3.07% | 98.75 ± 1.02% |
+| **XGBoost** | 10,084 / 666 | 68.67 ± 0.68% | 69.40 ± 1.99% | **99.17 ± 0.59%** |
+| **Classical MLP (64-32)** | 3,242 / 2,945 | 70.40 ± 1.30% | **79.33 ± 0.77%** | **99.17 ± 0.59%** |
+
+> *Honest finding:* At an identical 8-wire, 72-parameter pure-quantum budget (zero classical linear readout), Qutrit VQC ($d=3$) consistently outperforms the matched Qubit VQC ($d=2$) across every benchmark, while still trailing classical linear/MLP models on 10-class tasks.
 
 ---
 

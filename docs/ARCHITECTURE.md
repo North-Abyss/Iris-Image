@@ -24,19 +24,17 @@ The end-to-end framework maps raw grayscale imagery directly into multi-level qu
 
 ---
 
-## 2. Direct Pixel Preprocessing & Adaptive Binarization
+## 2. Feature Extraction, Quantization & Encoding Tracks
 
-To assess the raw encoding capability of the quantum circuit without classical inductive bias from deep networks:
+To evaluate quantum encoding without classical convolutional backbones (0 learned preprocessing weights):
 
-1. **Bilinear Downsampling:**
-   A raw input image $X_{\text{raw}} \in \mathbb{R}^{28 \times 28}$ is pooled to a compact structural grid:
-   $$X_{\text{grid}} \in \mathbb{R}^{4 \times 3}$$
+1. **Zero-Parameter Feature Extraction:**
+   A raw input image $X_{\text{raw}} \in \mathbb{R}^{28 \times 28}$ is mapped to a 12-dimensional descriptor via either top $4 \times 3$ low-frequency 2D-DCT coefficients (`dct_12`), center-cropped $20 \times 20$ bilinear pooling (`center_crop`), or direct $4 \times 3$ bilinear pooling (`bilinear`). Features are standardized across the training set (`StandardScaler`).
+   *(Note: Both dimensionality reduction and subsequent quantization are **lossy**.)*
 
-2. **Adaptive Median Binarization:**
-   Let $\tau = \text{median}(X_{\text{grid}})$. Each pixel is binarized according to:
-   $$b_i = \begin{cases} 1 & \text{if } X_{\text{grid}, i} \ge \tau \\ 0 & \text{otherwise} \end{cases} \quad \text{for } i \in \{0, 1, \dots, 11\}$$
-   This yields a 12-bit binary feature vector:
-   $$X_{\text{bin}} = [b_0, b_1, \dots, b_{11}] \in \{0, 1\}^{12}$$
+2. **Two Quantum Encoding Tracks:**
+   * **`radix_pack` ($2^3 \to 3^2$):** Features are binarized against training-set per-feature medians ($x_i > \text{median}(\mathbf{X}_{\text{train}})_i$) to obtain a 12-bit vector $X_{\text{bin}} \in \{0, 1\}^{12}$, which is then **bijectively (losslessly) packed** into an 8-trit register ($1.5\times$ wire reduction with zero *additional* loss beyond binarization).
+   * **`native_ternary` ($\{0, 1, 2\}$):** Top 8 features are quantized directly into 3-level ternary states using training-set tertiles ($q_{33}, q_{66}$) on 8 qutrit wires.
 
 ---
 
@@ -76,22 +74,21 @@ The 8-trit sequence $T = [t_0, t_1, \dots, t_7]$ is initialized onto an 8-wire q
 $$|\psi_0\rangle = \bigotimes_{w=0}^{7} |t_w\rangle \in (\mathbb{C}^3)^{\otimes 8}$$
 
 ### Variational Layer Structure
-The ansatz comprises $L = 3$ identical variational layers. Each layer consists of:
+The ansatz comprises $L = 3$ identical variational layers on $W = 8$ qutrit wires:
 
-#### 1. Data Re-uploading Embeddings
-To avoid barren plateaus and increase expressivity, input trits are re-embedded at each layer via parameterized rotations:
-$$U_{\text{enc}}^{(l)}(t_w) = \exp\left(-i \frac{\pi t_w}{2} \hat{\lambda}_3\right)$$
+#### 1. Uniform Superposition & Non-Diagonal Data Re-uploading
+In Layer 0, every wire is initialized into a uniform qutrit superposition via the qutrit Hadamard (`qml.THadamard`) so that subsequent rotations do not collapse to an unobservable global phase on $|0\rangle$. Each layer then encodes input trits $t_w \in \{0, 1, 2\}$ ($\phi_w = t_w \cdot \frac{2\pi}{3}$) across $\mathrm{SU}(3)$ subspaces:
+$$U_{\text{enc}}(t_w) = R_z^{[0,2]}(\phi_w) \cdot R_y^{[1,2]}(\phi_w) \cdot R_x^{[0,1]}(\phi_w)$$
 
 #### 2. Trainable SU(3) Subgroup Rotations
-A single qutrit state is spanned by the 8 Gell-Mann generators $\hat{\lambda}_1, \dots, \hat{\lambda}_8$. We parameterize each wire using three Givens rotations across the $\{|0\rangle, |1\rangle\}$ and $\{|1\rangle, |2\rangle\}$ subspaces:
-$$U_{\text{var}}(\boldsymbol{\theta}_{l, w}) = R_{x}^{[0,1]}(\theta_{l,w,0}) \cdot R_{z}^{[0,1]}(\theta_{l,w,1}) \cdot R_{x}^{[1,2]}(\theta_{l,w,2})$$
+Each wire applies three trainable subspace rotations (`TRX[0,1]`, `TRY[1,2]`, `TRZ[0,2]`):
+$$U_{\text{var}}(\boldsymbol{\theta}_{l, w}) = R_{z}^{[0,2]}(\theta_{l,w,2}) \cdot R_{y}^{[1,2]}(\theta_{l,w,1}) \cdot R_{x}^{[0,1]}(\theta_{l,w,0})$$
 * **Parameter Footprint:** $L \times W \times 3 = 3 \times 8 \times 3 = \mathbf{72 \text{ trainable parameters}}$.
 
-#### 3. Controlled-SUM (CSUM) Ring Entanglement
-To generate multi-particle entanglement without qubit overhead, two-qutrit CSUM gates are applied circularly:
-$$\text{CSUM} |a, b\rangle = |a, (a + b) \bmod 3\rangle, \quad a, b \in \{0, 1, 2\}$$
-Entanglement is wired in a periodic ring topology:
-$$U_{\text{ent}} = \prod_{w=0}^{7} \text{CSUM}_{(w, (w+1) \bmod 8)}$$
+#### 3. Native Controlled-SUM (`TAdd`) Ring Entanglement
+Adjacent qutrits are entangled via PennyLane's native `qml.TAdd` gate in a periodic ring:
+$$\text{TAdd} |a, b\rangle = |a, (a + b) \bmod 3\rangle, \quad a, b \in \{0, 1, 2\}$$
+$$U_{\text{ent}} = \prod_{w=0}^{7} \text{TAdd}_{(w, (w+1) \bmod 8)}$$
 
 ---
 
