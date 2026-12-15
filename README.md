@@ -49,20 +49,20 @@ This work represents the visual evolution of [**Q-Ternary VQC**](https://github.
 
 ## 📊 Multi-Seed Benchmark Results (3 Seeds: 42, 123, 2027)
 
-Evaluated on **10-class MNIST & Fashion-MNIST** ($N_{\text{train}}=500, N_{\text{test}}=500$, `dct_12`, 15 epochs) and **Binary MNIST** (`0 vs 1`, `bilinear`, $N_{\text{train}}=320, N_{\text{test}}=80$) with exact dynamic parameter counts:
+Evaluated on **10-class MNIST & Fashion-MNIST** ($N_{\text{train}}=1{,}000, N_{\text{test}}=500$, `dct_12`, 25 epochs with `CosineAnnealingLR` and a matched `16 → 10` readout head = `242` total params) and **Binary MNIST** (`0 vs 1`, `bilinear`, `72` quantum params) with exact dynamic parameter counts:
 
 | Model | Params / Nodes | Fashion-MNIST 10-Cls | MNIST 10-Cls | Binary MNIST (`0 vs 1`) |
 | :--- | :---: | :---: | :---: | :---: |
-| **Qubit VQC (Matched 8w)** | 72 | 10.00 ± 0.00% | 10.00 ± 0.00% | 53.75 ± 0.00% |
-| **Qutrit VQC ($d=3$, `radix_pack`)** | **72** | **25.60 ± 1.57%** | 18.00 ± 1.50% | **71.67 ± 6.80%** |
-| **Qutrit VQC ($d=3$, `native_ternary`)** | **72** | 23.33 ± 3.89% | **18.40 ± 1.41%** | — |
-| **Logistic Regression** | 130 / 13 | **70.73 ± 3.01%** | 76.73 ± 2.42% | 98.75 ± 1.02% |
-| **SVM (RBF)** | 9,033 / 759 | 67.93 ± 1.48% | 68.27 ± 2.22% | 97.92 ± 1.56% |
-| **Random Forest** | 22,032 / 3,559 | 69.27 ± 0.52% | 70.93 ± 3.07% | 98.75 ± 1.02% |
-| **XGBoost** | 10,084 / 666 | 68.67 ± 0.68% | 69.40 ± 1.99% | **99.17 ± 0.59%** |
-| **Classical MLP (64-32)** | 3,242 / 2,945 | 70.40 ± 1.30% | **79.33 ± 0.77%** | **99.17 ± 0.59%** |
+| **Qubit VQC (Matched 8w, $\pi/2$)** | 242 / 72 | **53.00 ± 1.34%** | **37.87 ± 2.42%** | **93.33 ± 1.18%** |
+| **Qutrit VQC ($d=3$, `radix_pack`)** | 242 / 72 | 39.60 ± 1.57% | 25.40 ± 1.14% | 76.67 ± 7.80% |
+| **Qutrit VQC ($d=3$, `native_ternary`)** | 242 / 72 | 39.33 ± 2.74% | 20.13 ± 1.20% | — |
+| **Logistic Regression** | 130 / 13 | **72.93 ± 2.11%** | 78.53 ± 2.38% | 98.75 ± 1.02% |
+| **SVM (RBF)** | 16,264 / 759 | 70.93 ± 1.25% | 73.60 ± 1.56% | 97.92 ± 1.56% |
+| **Random Forest** | 39,721 / 3,559 | 71.87 ± 1.39% | 73.40 ± 1.85% | 98.75 ± 1.02% |
+| **XGBoost** | 16,469 / 666 | 70.33 ± 1.20% | 75.73 ± 2.22% | **99.17 ± 0.59%** |
+| **Classical MLP (64-32)** | 3,242 / 2,945 | 72.67 ± 0.34% | **82.33 ± 1.25%** | **99.17 ± 0.59%** |
 
-> *Honest finding:* At an identical 8-wire, 72-parameter pure-quantum budget (zero classical linear readout), Qutrit VQC ($d=3$) consistently outperforms the matched Qubit VQC ($d=2$) across every benchmark, while still trailing classical linear/MLP models on 10-class tasks.
+> *Honest finding:* Adding a matched `16 → 10` readout head, `CosineAnnealingLR`, and `1,000` training samples lifted Qutrit VQC from `25.60% → 39.60%` on Fashion-MNIST (`18.40% → 25.40%` on MNIST). However, once the Qubit VQC's $\pi$ symmetry trap was fixed ($\pi/2$), the 2-level Qubit VQC converged faster than the 3-level $SU(3)$ Qutrit VQC under a 25-epoch Adam budget (`53.00% vs. 39.60%`), while Qutrits retain a $1.5\times$ wire packing advantage ($12 \to 8$ wires). Classical models remain ahead at `72.9–82.8%`.
 
 ---
 

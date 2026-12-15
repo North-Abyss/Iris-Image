@@ -1,38 +1,40 @@
 # Explainability & Multi-Seed Benchmarks
 
-This document details the 3-seed empirical evaluation (seeds `42, 123, 2027`) comparing the **8-wire Qutrit VQC ($d=3$, 72 parameters)** against a **Matched 8-wire Qubit VQC ($d=2$, 72 parameters)** and **5 Classical Baselines** with dynamically computed exact parameter counts.
+This document details the 3-seed empirical evaluation (seeds `42, 123, 2027`) comparing the **8-wire Qutrit VQC ($d=3$)** against a **Matched 8-wire Qubit VQC ($d=2$, non-degenerate $\pi/2$ input scaling)** and **5 Classical Baselines** with dynamically computed exact parameter counts. Both quantum models use `72` variational parameters (`8` wires × `3` layers × `3` rotation angles) for binary classification and `242` total parameters (`72` quantum + `16 → 10` linear readout head) for 10-class classification, trained with `CosineAnnealingLR` (`lr = 0.05` → `1e-3`) over `25` epochs.
 
 ---
 
 ## 1. Multi-Class 10-Class Benchmarks (MNIST & Fashion-MNIST)
 
-Evaluated on stratified 10-class splits ($N_{\text{train}} = 500$, $N_{\text{test}} = 500$) using zero-parameter 2D-DCT ($4 \times 3 = 12$ coefficients) over 15 epochs:
+Evaluated on stratified 10-class splits ($N_{\text{train}} = 1{,}000$, $N_{\text{test}} = 500$) using zero-parameter 2D-DCT ($4 \times 3 = 12$ coefficients) over 25 epochs:
 
 ### Fashion-MNIST (10-Class)
 
 | Model | Params / Nodes | Test Accuracy (Mean ± Std) | Macro-F1 (Mean ± Std) |
 | :--- | :---: | :---: | :---: |
-| **Qubit VQC (Matched 8w)** | 72 | 10.00 ± 0.00% | 1.82 ± 0.00% |
-| **Qutrit VQC ($d=3$, `native_ternary`)** | **72** | 23.33 ± 3.89% | **18.43 ± 3.87%** |
-| **Qutrit VQC ($d=3$, `radix_pack`)** | **72** | **25.60 ± 1.57%** | 17.78 ± 1.52% |
-| **Logistic Regression** | 130 | **70.73 ± 3.01%** | 70.24 ± 2.93% |
-| **Classical MLP (64-32)** | 3,242 | 70.40 ± 1.30% | **70.31 ± 1.42%** |
-| **Random Forest** | 22,032 | 69.27 ± 0.52% | 68.72 ± 0.35% |
-| **XGBoost** | 10,084 | 68.67 ± 0.68% | 68.38 ± 0.69% |
-| **SVM (RBF)** | 9,033 | 67.93 ± 1.48% | 67.46 ± 1.57% |
+| **Qutrit VQC ($d=3$, `native_ternary`)** | **242** | 39.33 ± 2.74% | 38.33 ± 2.72% |
+| **Qutrit VQC ($d=3$, `radix_pack`)** | **242** | **39.60 ± 1.57%** | 37.79 ± 1.70% |
+| **Qubit VQC (Matched 8w, `native_ternary`)** | 242 | 52.33 ± 1.27% | 51.02 ± 0.68% |
+| **Qubit VQC (Matched 8w, `radix_pack`)** | 242 | **53.00 ± 1.34%** | **51.92 ± 0.94%** |
+| **Logistic Regression** | 130 | **72.93 ± 2.11%** | 72.59 ± 2.10% |
+| **Classical MLP (64-32)** | 3,242 | 72.67 ± 0.34% | **72.71 ± 0.03%** |
+| **Random Forest** | 39,721 | 71.87 ± 1.39% | 71.57 ± 1.41% |
+| **SVM (RBF)** | 16,264 | 70.93 ± 1.25% | 70.69 ± 1.38% |
+| **XGBoost** | 16,469 | 70.33 ± 1.20% | 70.17 ± 1.09% |
 
 ### MNIST (10-Class)
 
 | Model | Params / Nodes | Test Accuracy (Mean ± Std) | Macro-F1 (Mean ± Std) |
 | :--- | :---: | :---: | :---: |
-| **Qubit VQC (Matched 8w)** | 72 | 10.00 ± 0.00% | 1.82 ± 0.00% |
-| **Qutrit VQC ($d=3$, `radix_pack`)** | **72** | 18.00 ± 1.50% | **13.50 ± 2.15%** |
-| **Qutrit VQC ($d=3$, `native_ternary`)** | **72** | **18.40 ± 1.41%** | 12.83 ± 1.36% |
-| **Logistic Regression** | 130 | 76.73 ± 2.42% | 76.56 ± 2.39% |
-| **Classical MLP (64-32)** | 3,242 | **79.33 ± 0.77%** | **79.39 ± 0.79%** |
-| **Random Forest** | 26,248 | 70.93 ± 3.07% | 70.76 ± 3.31% |
-| **XGBoost** | 11,610 | 69.40 ± 1.99% | 69.40 ± 2.03% |
-| **SVM (RBF)** | 9,817 | 68.27 ± 2.22% | 67.53 ± 2.50% |
+| **Qutrit VQC ($d=3$, `native_ternary`)** | **242** | 20.13 ± 1.20% | 16.49 ± 1.67% |
+| **Qutrit VQC ($d=3$, `radix_pack`)** | **242** | **25.40 ± 1.14%** | **23.66 ± 0.75%** |
+| **Qubit VQC (Matched 8w, `radix_pack`)** | 242 | 37.07 ± 1.89% | 35.90 ± 1.62% |
+| **Qubit VQC (Matched 8w, `native_ternary`)** | 242 | **37.87 ± 2.42%** | **36.60 ± 2.30%** |
+| **Logistic Regression** | 130 | 78.53 ± 2.38% | — |
+| **Classical MLP (64-32)** | 3,242 | **82.33 ± 1.25%** | — |
+| **XGBoost** | 18,540 | 75.73 ± 2.22% | — |
+| **SVM (RBF)** | 18,168 | 73.60 ± 1.56% | — |
+| **Random Forest** | 48,350 | 73.40 ± 1.85% | — |
 
 ---
 
@@ -40,22 +42,23 @@ Evaluated on stratified 10-class splits ($N_{\text{train}} = 500$, $N_{\text{tes
 
 | Model | Params / Nodes | Test Accuracy (Mean ± Std) | F1-Score (Mean ± Std) |
 | :--- | :---: | :---: | :---: |
-| **Qubit VQC (Matched 8w)** | 72 | 53.75 ± 0.00% | 69.92 ± 0.00% |
-| **Qutrit VQC ($d=3$, `radix_pack`)** | **72** | **71.67 ± 6.80%** | **79.25 ± 3.97%** |
-| **Logistic Regression** | 13 | 98.75 ± 1.02% | 98.83 ± 0.95% |
-| **SVM (RBF)** | 759 | 97.92 ± 1.56% | 98.06 ± 1.44% |
-| **Random Forest** | 3,559 | 98.75 ± 1.02% | 98.84 ± 0.95% |
-| **XGBoost** | 666 | **99.17 ± 0.59%** | **99.22 ± 0.55%** |
-| **Classical MLP (64-32)** | 2,945 | **99.17 ± 0.59%** | **99.22 ± 0.55%** |
+| **Qutrit VQC ($d=3$, `radix_pack`)** | **72** | 76.67 ± 7.80% | 82.45 ± 4.81% |
+| **Qubit VQC (Matched 8w)** | 72 | **93.33 ± 1.18%** | **93.61 ± 1.08%** |
+| **Logistic Regression** | 13 | 98.75 ± 1.02% | — |
+| **SVM (RBF)** | 759 | 97.92 ± 1.56% | — |
+| **Random Forest** | 3,559 | 98.75 ± 1.02% | — |
+| **XGBoost** | 666 | **99.17 ± 0.59%** | — |
+| **Classical MLP (64-32)** | 2,945 | **99.17 ± 0.59%** | — |
 
 ### Key Analytical Findings
-1. **Qutrits Outperform Matched Qubits at Identical Wire & Parameter Budgets:** Across every multi-class and binary task (`72` parameters, `8` wires, 0 classical readout weights), Qutrit VQC ($d=3$) outperforms the matched Qubit VQC ($d=2$): **25.60% vs. 10.00%** on Fashion-MNIST, **18.40% vs. 10.00%** on MNIST 10-class, and **71.67% vs. 53.75%** on Binary MNIST.
-2. **Honest Quantum-Classical Gap:** Under a strict 72-parameter pure-quantum budget (without a classical linear readout layer) and 15 epochs, classical baselines (`Logistic Regression` at 130 params, `MLP` at 3,242 params) remain substantially more accurate (`70–79%`), demonstrating the current expressivity and optimization ceiling of small NISQ-scale variational circuits on multi-class vision.
+1. **Matched Readout + Cosine Annealing Substantially Lifts Both Quantum Models:** Scaling the training split to `1,000` samples, training for `25` epochs with `CosineAnnealingLR`, and adding a matched `16 → 10` linear readout head (`242` total parameters) raised Qutrit VQC accuracy from `25.60% → 39.60%` on Fashion-MNIST, `18.40% → 25.40%` on MNIST 10-class, and `71.67% → 76.67%` on Binary MNIST.
+2. **Honest Qubit vs. Qutrit Optimization Tradeoff:** Once the Qubit VQC input-angle symmetry trap ($\pi \to \pi/2$) was fixed and both models shared an identical `16 → 10` readout head, the 2-level **Qubit VQC outperformed the 3-level Qutrit VQC** under a 25-epoch Adam budget (`53.00% vs. 39.60%` on Fashion-MNIST; `37.87% vs. 25.40%` on MNIST 10-class; `93.33% vs. 76.67%` on Binary MNIST). Optimizing non-commuting $SU(3)$ subspaces (`TRX[0,1]`, `TRY[1,2]`, `TRZ[0,2]`) exhibits a steeper, slower-converging loss landscape than 2-level $SU(2)$ rotations (`RX`, `RY`, `RZ`), even though Qutrits retain a $1.5\times$ wire packing advantage ($12 \to 8$ wires).
+3. **Honest Quantum-Classical Gap:** Classical baselines (`Logistic Regression` at 130 params, `MLP` at 3,242 params) remain substantially stronger on 10-class 12-feature vision (`72.9–82.8%`), highlighting the optimization and expressivity ceiling of small NISQ variational circuits.
 
 ---
 
 ## 3. Real Quantum Kernel SHAP Attribution
 
 Computed directly on the trained `QutritClassifier` via `XAIEngine` (3-seed mean $| \text{SHAP} |$):
-* **Binary MNIST (`bilinear` 4×3):** Attribution concentrates on central stroke pixels (`Pixel 5 = 0.0423`, `Pixel 7 = 0.0352`, `Pixel 4 = 0.0186`, `Pixel 6 = 0.0184`), while empty outer margins (`Pixels 0, 1, 2, 11`) receive `0.0000`.
-* **10-Class Fashion-MNIST (`dct_12`):** Attribution concentrates on the lowest-frequency DCT modes (`DCT(0,0) = 0.0203`, `DCT(0,1) = 0.0120`, `DCT(0,2) = 0.0087`), decaying cleanly across high-frequency components (`~0.0016–0.0022`).
+* **Binary MNIST (`bilinear` 4×3):** Attribution concentrates on central stroke pixels (`Pixel 5 = 0.0437`, `Pixel 4 = 0.0264`, `Pixel 7 = 0.0175`, `Pixel 6 = 0.0101`), while empty outer margins (`Pixels 0, 1, 2, 11`) receive `0.0000`.
+* **10-Class Fashion-MNIST (`dct_12`):** Attribution concentrates on the lowest-frequency DCT modes (`DCT 1 = 0.0396`, `DCT 0 = 0.0395`, `DCT 2 = 0.0335`), decaying cleanly across higher-frequency components (`0.0081–0.0154`).

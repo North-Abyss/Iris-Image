@@ -20,3 +20,15 @@
   - Triggered 15-job GitHub Actions matrix (Run ID `49552864583`: MNIST 10-class, Fashion-MNIST 10-class, Binary MNIST × `radix_pack` / `native_ternary` × 3 seeds `[42, 123, 2027]`, 15 epochs each).
 - **Citations & Docs (`full-paper/references.bib`, `docs/ARCHITECTURE.md`):**
   - Corrected 4 invalid bibliography entries (`rocajerat2023qudit`, `cristiano2026qutrit`, `dong2022qtrq`, `rofail2025tncqr`) and aligned `docs/ARCHITECTURE.md` equations 1:1 with `src/`.
+
+## [2026-12-15 22:30] Matched Quantum Readout, Cosine Annealing & v2 Matrix (`Run 49575598980`)
+- **Goal:** Eliminate the Qubit $\pi$ input-angle symmetry trap, add a fair `16 → 10` linear readout head for 10-class quantum classification, and scale up training data (`1,000` train / `500` test) and epochs (`25` with `CosineAnnealingLR`).
+- **Model & Training Upgrades (`src/quantum/qutrit_model.py`, `src/quantum/qubit_model.py`, `src/main.py`):**
+  - Added `nn.Linear(n_wires * 2, num_classes)` (`16 → 10`, `170` weights; `242` total params for 10-class, `72` for binary) to both `QutritClassifier` and `QubitClassifier`.
+  - Fixed `QubitClassifier` `input_scale` from $\pi$ to $\pi/2$ so binary inputs $\{0, 1\}$ map to non-degenerate angles $\{0, \pi/2\}$.
+  - Replaced `StepLR` with `CosineAnnealingLR(T_max=epochs, eta_min=1e-3)` at `lr=0.05`.
+- **Verified `v2` Matrix (`gh run 49575598980`, 15/15 jobs succeeded):**
+  - Fashion-MNIST 10-class: Qutrit VQC `39.60 ± 1.57%` (`radix_pack`), Qubit VQC `53.00 ± 1.34%`, Logistic Regression `72.93 ± 2.11%`, MLP `72.67 ± 0.34%`.
+  - MNIST 10-class: Qutrit VQC `25.40 ± 1.14%` (`radix_pack`), Qubit VQC `37.87 ± 2.42%`, MLP `82.33 ± 1.25%`.
+  - Binary MNIST (`0 vs 1`): Qutrit VQC `76.67 ± 7.80%`, Qubit VQC `93.33 ± 1.18%`, MLP/XGBoost `99.17 ± 0.59%`.
+  - Regenerated publication figures (`fig2`–`fig5`) in `full-paper/figures/` and synced `showcase_graphs/`.
