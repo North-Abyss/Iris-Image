@@ -5,7 +5,8 @@ GitHub: https://github.com/North-Abyss
 License: CC BY-NC-SA 4.0 (Attribution-NonCommercial-ShareAlike)
 
 Qutrit (d=3) Variational Quantum Classifier with THadamard initialization,
-non-diagonal SU(3) data re-uploading, and native TAdd ring entanglement.
+non-diagonal SU(3) data re-uploading, native TAdd ring entanglement, and
+matched 16-observable readout head.
 =============================================================================
 """
 import numpy as np
@@ -24,24 +25,22 @@ class QutritClassifier(nn.Module):
         n_layers: int = 3,
         num_classes: int = 2,
         input_scale: float = 2.0 * np.pi / 3.0,
-        logit_scale: float = 3.0,
     ):
         super().__init__()
         self.n_wires = n_wires
         self.n_layers = n_layers
         self.num_classes = num_classes
         self.input_scale = input_scale
-        self.logit_scale = logit_scale
 
         weight_shape = (n_layers, n_wires, 3)
         self.q_weights = nn.Parameter(torch.empty(weight_shape).uniform_(-np.pi, np.pi))
+        self.head = nn.Linear(n_wires * 2, num_classes) if num_classes > 2 else None
         self.dev = qml.device("default.qutrit", wires=self.n_wires)
 
         @qml.qnode(self.dev, interface="torch", diff_method="backprop")
         def qutrit_circuit(inputs, weights):
             for layer in range(self.n_layers):
                 for wire in range(self.n_wires):
-                    # Put |0> into uniform qutrit superposition before phase/rotation encoding
                     if layer == 0:
                         qml.THadamard(wires=wire)
                     angle = inputs[..., wire] * self.input_scale
@@ -59,14 +58,10 @@ class QutritClassifier(nn.Module):
             if self.num_classes == 2:
                 return [qml.expval(get_observable(w, index=3)) for w in range(self.n_wires)]
 
-            # Multi-class: pair diagonal Gell-Mann lambda_3 and lambda_8 observables
-            obs = []
-            for idx in (3, 8):
-                for w in range(self.n_wires):
-                    obs.append(qml.expval(get_observable(w, index=idx)))
-                    if len(obs) == self.num_classes:
-                        return obs
-            return obs
+            # Multi-class: extract 16 features (lambda_3 + lambda_8 across all 8 wires)
+            return [qml.expval(get_observable(w, index=3)) for w in range(self.n_wires)] + [
+                qml.expval(get_observable(w, index=8)) for w in range(self.n_wires)
+            ]
 
         self.qnode = qutrit_circuit
 
@@ -75,9 +70,9 @@ class QutritClassifier(nn.Module):
         if x.dim() == 1:
             x = x.unsqueeze(0)
         expvals = torch.stack(self.qnode(x, self.q_weights), dim=-1).to(torch.float32)
-        if self.num_classes == 2:
-            return torch.sum(expvals, dim=1)
-        return expvals * self.logit_scale
+        if self.head is not None:
+            return self.head(expvals)
+        return torch.sum(expvals, dim=1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """Return class probabilities: (B,) for binary or (B, num_classes) for multi-class."""

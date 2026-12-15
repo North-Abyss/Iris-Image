@@ -6,11 +6,11 @@ on:
       epochs:
         description: 'Training epochs per run'
         required: false
-        default: '15'
+        default: '25'
       n_train:
         description: 'Training samples for 10-class tasks'
         required: false
-        default: '500'
+        default: '1000'
       n_test:
         description: 'Test samples for 10-class tasks'
         required: false
@@ -70,9 +70,9 @@ jobs:
             --task "${{ matrix.task }}" \
             --feature-mode "${{ matrix.feature_mode }}" \
             --encoding "${{ matrix.encoding }}" \
-            --n-train "${{ github.event.inputs.n_train || '500' }}" \
+            --n-train "${{ github.event.inputs.n_train || '1000' }}" \
             --n-test "${{ github.event.inputs.n_test || '500' }}" \
-            --epochs "${{ github.event.inputs.epochs || '15' }}" \
+            --epochs "${{ github.event.inputs.epochs || '25' }}" \
             --batch-size 64 \
             --seed "${{ matrix.seed }}" \
             --include-qubit \

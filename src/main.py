@@ -57,7 +57,7 @@ def train_quantum_model(
     model = model.to(device)
     criterion = nn.BCEWithLogitsLoss() if num_classes == 2 else nn.CrossEntropyLoss()
     optimizer = optim.Adam(model.parameters(), lr=lr)
-    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min", factor=0.5, patience=3)
+    scheduler = optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, epochs), eta_min=1e-3)
 
     X_tr_t = torch.tensor(X_train, dtype=torch.float32)
     y_tr_t = torch.tensor(y_train, dtype=torch.float32 if num_classes == 2 else torch.long)
@@ -79,7 +79,7 @@ def train_quantum_model(
             ep_loss += loss.item() * bx.size(0)
         avg_loss = ep_loss / len(X_tr_t)
         losses.append(float(avg_loss))
-        scheduler.step(avg_loss)
+        scheduler.step()
         print(f"  [{label}] Epoch {epoch+1:02d}/{epochs} | Loss: {avg_loss:.4f} | Elapsed: {time.time()-t_start:.1f}s")
 
     train_time = time.time() - t_start
@@ -104,7 +104,7 @@ def main():
     parser.add_argument("--n-layers", type=int, default=3)
     parser.add_argument("--epochs", type=int, default=12)
     parser.add_argument("--batch-size", type=int, default=64)
-    parser.add_argument("--lr", type=float, default=0.08)
+    parser.add_argument("--lr", type=float, default=0.05)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--include-qubit", action="store_true", help="Train matched 8-wire Qubit VQC baseline")
     parser.add_argument("--shap-samples", type=int, default=15, help="Test samples for real Quantum Kernel SHAP (0 to skip)")
