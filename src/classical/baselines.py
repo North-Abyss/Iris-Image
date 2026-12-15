@@ -41,7 +41,7 @@ def count_model_parameters(model_obj) -> int:
             total += est.support_vectors_.size + est.dual_coef_.size + est.intercept_.size
         return total
     if isinstance(m, SVC):
-        return int(m.support_vectors_.size + m.dual_coef_.size + m.intercept_.size)
+        return m.support_vectors_.size + m.dual_coef_.size + m.intercept_.size
     if isinstance(m, RandomForestClassifier):
         return sum(t.tree_.node_count for t in m.estimators_)
     if isinstance(m, xgb.XGBClassifier):
