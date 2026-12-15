@@ -1,0 +1,143 @@
+name: Controlled Scaling Ablation (4 models, one factor at a time)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: 'fast (C1/C2/Q2), quantum (Q1 seed 42), or all'
+        required: false
+        default: 'all'
+        type: choice
+        options: [fast, quantum, all]
+
+jobs:
+  smoke:
+    name: Gate — smoke + anchor contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Compile and run smoke gate
+        env:
+          PYTHONPATH: src
+        run: |
+          python3 -m py_compile src/scaling_ablation.py src/classical/baselines.py
+          python3 -m unittest tests/test_scaling_smoke.py -v
+
+  fast:
+    name: Fast — ${{ matrix.factor }} / ${{ matrix.dataset }} / seed ${{ matrix.seed }}
+    needs: smoke
+    if: ${{ inputs.tier != 'quantum' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        dataset: [fashion_multiclass, mnist_multiclass]
+        factor: [S, E]
+        seed: [42, 123, 2027]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Sweep classical + Qubit
+        env:
+          PYTHONPATH: src
+          PYTHONUNBUFFERED: '1'
+        run: |
+          mkdir -p models/scaling_ablation outputs
+          python3 src/scaling_ablation.py \
+            --phase sweep \
+            --factor "${{ matrix.factor }}" \
+            --dataset "${{ matrix.dataset }}" \
+            --seeds "${{ matrix.seed }}" \
+            --models "Logistic Regression,Classical MLP (64-32),Qubit VQC" \
+            --out "models/scaling_ablation/fast_${{ matrix.factor }}_${{ matrix.dataset }}_${{ matrix.seed }}"
+      - name: Upload cells
+        uses: actions/upload-artifact@v4
+        with:
+          name: scaling-fast-${{ matrix.factor }}-${{ matrix.dataset }}-seed${{ matrix.seed }}
+          path: models/scaling_ablation/fast_${{ matrix.factor }}_${{ matrix.dataset }}_${{ matrix.seed }}/*.json
+          retention-days: 30
+
+  quantum:
+    name: Q1 — ${{ matrix.name }} (seed 42)
+    needs: smoke
+    if: ${{ inputs.tier != 'fast' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: S-small, factor: S, levels: '250,500,1000' }
+          - { name: S-large, factor: S, levels: '2000' }
+          - { name: E-short, factor: E, levels: '5,15,25' }
+          - { name: E-long, factor: E, levels: '40' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Sweep Qutrit VQC (sequential, one seed)
+        env:
+          PYTHONPATH: src
+          PYTHONUNBUFFERED: '1'
+        run: |
+          mkdir -p models/scaling_ablation outputs
+          python3 src/scaling_ablation.py \
+            --phase sweep \
+            --factor "${{ matrix.factor }}" \
+            --levels "${{ matrix.levels }}" \
+            --dataset fashion_multiclass \
+            --seeds 42 \
+            --models "Qutrit VQC" \
+            --out "models/scaling_ablation/quantum_${{ matrix.name }}"
+      - name: Upload cells
+        uses: actions/upload-artifact@v4
+        with:
+          name: scaling-quantum-${{ matrix.name }}
+          path: models/scaling_ablation/quantum_${{ matrix.name }}/*.json
+          retention-days: 30
+
+  report:
+    name: Merge CI cells into report
+    needs: [smoke, fast, quantum]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: scaling-*
+          path: cells
+          merge-multiple: true
+      - name: Build report
+        run: python3 scripts/dev/build_scaling_report.py --cells cells --out outputs
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: scaling-report
+          path: |
+            outputs/scaling_report.md
+            outputs/scaling_results_merged.csv
+          retention-days: 30

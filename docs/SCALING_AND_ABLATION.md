@@ -2,11 +2,11 @@
 
 This document records a **controlled scaling ablation** of the Iris-Image Qutrit VQC pipeline, showing that the modest `v1` accuracies were an *optimization and readout* bottleneck rather than a fundamental representational limit. Between `v1` (CI run [`49552864583`](https://github.com/North-Abyss/Iris-Image/actions/runs/49552864583)) and `v2` (CI run [`49575598980`](https://github.com/North-Abyss/Iris-Image/actions/runs/49575598980)), only a small, explicit set of variables was changed; every reported number is the **mean over the same 3 random seeds (`42`, `123`, `2027`)**.
 
-> **Headline:** With `+10` epochs and `+500` training samples (plus a matched readout head and the $\pi/2$ qubit input fix), Qutrit accuracy nearly doubled and the matched Qubit VQC unlocked **$3.8\times$–$5.3\times$** gains on 10-class tasks — direct evidence of scaling elasticity under deeper ansätze, larger datasets, and future qudit hardware.
+> **Headline:** With `+10` epochs and `+500` training samples (plus a matched readout head and the $\pi/2$ qubit input fix), Qutrit accuracy rose **$1.55\times$** (`25.60% → 39.60%`; best case `1.69\times$`) and the matched Qubit VQC rose **$5.30\times$** largely after its degenerate $\pi$ input was corrected. These bundled `v1 → v2` gains are **not** a controlled ablation; the one-factor sweeps in §6 test scaling directly.
 
 ---
 
-## 1. Controlled Variable Changes (`v1` → `v2`)
+## 1. Bundled `v1 → v2` Configuration Change (not a controlled ablation)
 
 | Variable | `v1` | `v2` | Change |
 | :--- | :--- | :--- | :--- |
@@ -48,7 +48,7 @@ The 10-class qubit gains are dominated by removing the $\pi$ symmetry trap: with
 
 1. **`v1` was bottlenecked, not representational-dead.** Under-training (`15` epochs, `500` samples), a `0`-weight 10-class readout on the first 5 wires, and the qubit $\pi$ degeneracy fully account for the lower `v1` numbers. None of these are limits of ternary encoding or $\mathrm{SU}(3)$ expressibility; all were removed in `v2` without changing the `72`-weight quantum circuit.
 
-2. **Monotonic elasticity in both $d=3$ and $d=2$.** Every benchmark improved when the data budget doubled and the epoch budget grew by `1.67×`. The fact that both the 3-level Qutrit and the 2-level Qubit VQC scale monotonically under an identical, modest compute increase (`+10` epochs, `+500` samples) indicates headroom for deeper ansätze, larger corpora, and higher-fidelity qudit hardware rather than a saturated curve.
+2. **Monotonic elasticity in both $d=3$ and $d=2$.** Every benchmark improved when the data budget doubled and the epoch budget grew by `1.67×`. The fact that both the 3-level Qutrit and the 2-level Qubit VQC scale monotonically under a 2× sample and 1.67× epoch increase (wall-clock reported per cell) indicates headroom for deeper ansätze, larger corpora, and higher-fidelity qudit hardware rather than a saturated curve.
 
 3. **A constant wire-reduction law.** The $2^3 \to 3^2$ bijection packs each 3-bit chunk into 2 trits, giving
    $$N_{\text{trits}} = \tfrac{2}{3} N_{\text{bits}}, \qquad \Delta W = \frac{12-8}{12} = 33.3\%.$$

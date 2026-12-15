@@ -14,13 +14,15 @@ Evaluated on stratified 10-class splits ($N_{\text{train}} = 1{,}000$, $N_{\text
 | :--- | :---: | :---: | :---: |
 | **Qutrit VQC ($d=3$, `native_ternary`)** | **242** | 39.33 ± 2.74% | 38.33 ± 2.72% |
 | **Qutrit VQC ($d=3$, `radix_pack`)** | **242** | **39.60 ± 1.57%** | 37.79 ± 1.70% |
-| **Qubit VQC (Matched 8w, `native_ternary`)** | 242 | 52.33 ± 1.27% | 51.02 ± 0.68% |
-| **Qubit VQC (Matched 8w, `radix_pack`)** | 242 | **53.00 ± 1.34%** | **51.92 ± 0.94%** |
+| **Qubit VQC (matched 8w, $\pi/2$; binary features)** | 242 | 52.33 ± 1.27% | 51.02 ± 0.68% |
+| **Qubit VQC (matched 8w, $\pi/2$; binary features)** | 242 | **53.00 ± 1.34%** | **51.92 ± 0.94%** |
 | **Logistic Regression** | 130 | **72.93 ± 2.11%** | 72.59 ± 2.10% |
 | **Classical MLP (64-32)** | 3,242 | 72.67 ± 0.34% | **72.71 ± 0.03%** |
 | **Random Forest** | 39,721 | 71.87 ± 1.39% | 71.57 ± 1.41% |
 | **SVM (RBF)** | 16,264 | 70.93 ± 1.25% | 70.69 ± 1.38% |
 | **XGBoost** | 16,469 | 70.33 ± 1.20% | 70.17 ± 1.09% |
+
+> Qubit rows are labelled by the *paired Qutrit encoding track*; Qubit inputs are binary in both cases. Parameter counts (support vectors / tree nodes) are measured at `N_train = 1,000`, not fixed model constants.
 
 ### MNIST (10-Class)
 
@@ -51,7 +53,7 @@ Evaluated on stratified 10-class splits ($N_{\text{train}} = 1{,}000$, $N_{\text
 | **Classical MLP (64-32)** | 2,945 | **99.17 ± 0.59%** | — |
 
 ### Key Analytical Findings
-1. **Matched Readout + Cosine Annealing Substantially Lifts Both Quantum Models:** Scaling the training split to `1,000` samples, training for `25` epochs with `CosineAnnealingLR`, and adding a matched `16 → 10` linear readout head (`242` total parameters) raised Qutrit VQC accuracy from `25.60% → 39.60%` on Fashion-MNIST, `18.40% → 25.40%` on MNIST 10-class, and `71.67% → 76.67%` on Binary MNIST.
+1. **Matched Readout + Cosine Annealing Substantially Lifts Both Quantum Models:** Scaling the training split to `1,000` samples, training for `25` epochs with `CosineAnnealingLR`, and adding a matched `16 → 10` linear readout head (`242` total parameters) raised Qutrit VQC accuracy from `25.60% → 39.60%` on Fashion-MNIST, `18.00% → 25.40%` on MNIST 10-class, and `71.67% → 76.67%` on Binary MNIST.
 2. **Honest Qubit vs. Qutrit Optimization Tradeoff:** Once the Qubit VQC input-angle symmetry trap ($\pi \to \pi/2$) was fixed and both models shared an identical `16 → 10` readout head, the 2-level **Qubit VQC outperformed the 3-level Qutrit VQC** under a 25-epoch Adam budget (`53.00% vs. 39.60%` on Fashion-MNIST; `37.87% vs. 25.40%` on MNIST 10-class; `93.33% vs. 76.67%` on Binary MNIST). Optimizing non-commuting $SU(3)$ subspaces (`TRX[0,1]`, `TRY[1,2]`, `TRZ[0,2]`) exhibits a steeper, slower-converging loss landscape than 2-level $SU(2)$ rotations (`RX`, `RY`, `RZ`), even though Qutrits retain a $1.5\times$ wire packing advantage ($12 \to 8$ wires).
 3. **Honest Quantum-Classical Gap:** Classical baselines (`Logistic Regression` at 130 params, `MLP` at 3,242 params) remain substantially stronger on 10-class 12-feature vision (`72.9–82.8%`), highlighting the optimization and expressivity ceiling of small NISQ variational circuits.
 

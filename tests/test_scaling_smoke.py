@@ -65,6 +65,8 @@ class ScalingSmokeGate(unittest.TestCase):
                     "50",
                     "--epochs",
                     "1",
+                    "--max-iter",
+                    "1",
                 ],
                 cwd=str(ROOT),
                 capture_output=True,
@@ -90,6 +92,20 @@ class ScalingSmokeGate(unittest.TestCase):
                 self.assertEqual(by_model[model]["Params"], params, model)
                 self.assertIsInstance(by_model[model]["Accuracy"], float, model)
                 self.assertIsInstance(by_model[model]["Macro-F1"], float, model)
+    def test_v2_anchor_reuse_contract(self):
+        """The (1000, 25) anchor must come from existing v2 artifacts, never retrain."""
+        code = (
+            "import sys,json; sys.path.insert(0,'src'); "
+            "from scaling_ablation import ALL_MODELS,load_anchor_metrics; "
+            "print(json.dumps({m:load_anchor_metrics('fashion_multiclass',42,m) for m in ALL_MODELS}))"
+        )
+        result = subprocess.run([PY, "-c", code], cwd=str(ROOT), capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        anchors = json.loads(result.stdout)
+        for model, (metrics, path) in anchors.items():
+            self.assertIsNotNone(path, f"no v2 anchor for {model}")
+            for key in ("Accuracy", "F1", "TrainTimeSec", "Params"):
+                self.assertIn(key, metrics, f"{model} anchor missing {key}")
 
 
 if __name__ == "__main__":

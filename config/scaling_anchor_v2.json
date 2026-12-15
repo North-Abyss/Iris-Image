@@ -1,0 +1,162 @@
+{
+  "fashion_multiclass": {
+    "123": {
+      "Qutrit VQC": {
+        "Accuracy": 0.41,
+        "F1": 0.3846386638884069,
+        "TrainTimeSec": 2336.85,
+        "Params": 242
+      },
+      "Qubit VQC": {
+        "Accuracy": 0.526,
+        "F1": 0.5142961705922732,
+        "TrainTimeSec": 18.89,
+        "Params": 242
+      },
+      "Logistic Regression": {
+        "Accuracy": 0.708,
+        "F1": 0.7028272928807087,
+        "TrainTimeSec": 0.028,
+        "Params": 130
+      },
+      "Classical MLP (64-32)": {
+        "Accuracy": 0.728,
+        "F1": 0.7274133245332646,
+        "TrainTimeSec": 0.803,
+        "Params": 3242
+      }
+    },
+    "2027": {
+      "Qutrit VQC": {
+        "Accuracy": 0.404,
+        "F1": 0.39447263597782045,
+        "TrainTimeSec": 3538.39,
+        "Params": 242
+      },
+      "Qubit VQC": {
+        "Accuracy": 0.548,
+        "F1": 0.5323259194539331,
+        "TrainTimeSec": 32.89,
+        "Params": 242
+      },
+      "Logistic Regression": {
+        "Accuracy": 0.758,
+        "F1": 0.7536899840513039,
+        "TrainTimeSec": 0.042,
+        "Params": 130
+      },
+      "Classical MLP (64-32)": {
+        "Accuracy": 0.72,
+        "F1": 0.7180449618666097,
+        "TrainTimeSec": 2.212,
+        "Params": 3242
+      }
+    },
+    "42": {
+      "Qutrit VQC": {
+        "Accuracy": 0.374,
+        "F1": 0.3545271204814942,
+        "TrainTimeSec": 2241.22,
+        "Params": 242
+      },
+      "Qubit VQC": {
+        "Accuracy": 0.516,
+        "F1": 0.5110185159421581,
+        "TrainTimeSec": 17.85,
+        "Params": 242
+      },
+      "Logistic Regression": {
+        "Accuracy": 0.722,
+        "F1": 0.7212625840243166,
+        "TrainTimeSec": 0.024,
+        "Params": 130
+      },
+      "Classical MLP (64-32)": {
+        "Accuracy": 0.728,
+        "F1": 0.7324813704878849,
+        "TrainTimeSec": 0.798,
+        "Params": 3242
+      }
+    }
+  },
+  "mnist_multiclass": {
+    "123": {
+      "Qutrit VQC": {
+        "Accuracy": 0.264,
+        "F1": 0.245749916154019,
+        "TrainTimeSec": 4765.43,
+        "Params": 242
+      },
+      "Qubit VQC": {
+        "Accuracy": 0.384,
+        "F1": 0.362114558581295,
+        "TrainTimeSec": 38.01,
+        "Params": 242
+      },
+      "Logistic Regression": {
+        "Accuracy": 0.816,
+        "F1": 0.8134341697921252,
+        "TrainTimeSec": 0.047,
+        "Params": 130
+      },
+      "Classical MLP (64-32)": {
+        "Accuracy": 0.842,
+        "F1": 0.8428184070509627,
+        "TrainTimeSec": 2.628,
+        "Params": 3242
+      }
+    },
+    "2027": {
+      "Qutrit VQC": {
+        "Accuracy": 0.238,
+        "F1": 0.22740364139620062,
+        "TrainTimeSec": 3211.03,
+        "Params": 242
+      },
+      "Qubit VQC": {
+        "Accuracy": 0.384,
+        "F1": 0.3772150279576939,
+        "TrainTimeSec": 26.19,
+        "Params": 242
+      },
+      "Logistic Regression": {
+        "Accuracy": 0.782,
+        "F1": 0.7818223638838143,
+        "TrainTimeSec": 0.03,
+        "Params": 130
+      },
+      "Classical MLP (64-32)": {
+        "Accuracy": 0.83,
+        "F1": 0.8301517613467707,
+        "TrainTimeSec": 2.442,
+        "Params": 3242
+      }
+    },
+    "42": {
+      "Qutrit VQC": {
+        "Accuracy": 0.26,
+        "F1": 0.23672735459923433,
+        "TrainTimeSec": 4751.29,
+        "Params": 242
+      },
+      "Qubit VQC": {
+        "Accuracy": 0.344,
+        "F1": 0.3377873684489012,
+        "TrainTimeSec": 41.72,
+        "Params": 242
+      },
+      "Logistic Regression": {
+        "Accuracy": 0.758,
+        "F1": 0.7545870534437893,
+        "TrainTimeSec": 0.049,
+        "Params": 130
+      },
+      "Classical MLP (64-32)": {
+        "Accuracy": 0.812,
+        "F1": 0.8120288785105613,
+        "TrainTimeSec": 4.685,
+        "Params": 3242
+      }
+    }
+  }
+}

@@ -14,7 +14,7 @@ Comprehensive engineering and theoretical documentation is available in the [`do
 
 * 🔬 **[Architecture & Quantum Theory](docs/ARCHITECTURE.md):** Mathematical formulation of the lossless $2^3 \to 3^2$ radix conversion, SU(3) subgroup rotations, CSUM ring entanglement, and Gell-Mann observable measurement.
 * 🚀 **[Getting Started & Developer Guide](docs/GETTING_STARTED.md):** Environment setup, CLI training runner, Flask web dashboard launch, and interactive inference instructions.
-* 📊 **[Explainability & Benchmarks](docs/EXPLAINABILITY_AND_BENCHMARKS.md):** Empirical comparison tables (Qutrit VQC vs. SVM, RF, XGBoost, MLP), parameter efficiency frontier, and Quantum SHAP stroke attribution analysis.
+* 📊 **[Explainability & Benchmarks](docs/EXPLAINABILITY_AND_BENCHMARKS.md):** Empirical comparison tables (Qutrit VQC vs. SVM, RF, XGBoost, MLP), parameter efficiency frontier, and Quantum Kernel SHAP stroke attribution analysis.
 * 📈 **[Scaling & Long-Term Viability](docs/SCALING_AND_ABLATION.md):** Controlled `v1 → v2` ablation across 3 seeds documenting data/epoch/readout scaling gains and the resolution-independent 33.3% wire-reduction law.
 
 ---
@@ -25,13 +25,13 @@ This project implements a novel **Direct Pixel Ternary Encoding** pipeline for i
 
 This work represents the visual evolution of [**Q-Ternary VQC**](https://github.com/North-Abyss/Q-Ternary-VQC):
 * **Foundational Project ([Q-Ternary VQC](https://github.com/North-Abyss/Q-Ternary-VQC)):** Pioneered radix-conversion ternary compression on tabular clinical data (Wisconsin Breast Cancer benchmark), demonstrating 87.72% accuracy with 72 parameters.
-* **This Project (Iris-Image):** Scales the ternary quantum paradigm into 2D spatial image classification, introducing direct pixel downsampling, lossless radix encoding, and spatial explainability via Quantum SHAP.
+* **This Project (Iris-Image):** Scales the ternary quantum paradigm into 2D spatial image classification, introducing direct pixel downsampling, lossless radix encoding, and spatial explainability via Quantum Kernel SHAP.
 
 ### Key Highlights
 1. **Zero-Parameter Preprocessing & Honest Loss Accounting:** Raw $28 \times 28$ images are reduced to 12 features via 2D-DCT (`dct_12`) or bilinear pooling (`center_crop` / `bilinear`). This dimensionality reduction and quantization step is **lossy**.
 2. **Bijective $2^3 \to 3^2$ Register Packing (`radix_pack`):** Packs 12 binary bits into an 8-trit register ($1.5\times$ wire reduction, 12 $\to$ 8 wires) with zero *additional* loss beyond binarization—alongside a **`native_ternary`** ($\{0, 1, 2\}$) encoding track.
 3. **Physically Valid Qutrit VQC (72 Parameters):** Uses `qml.THadamard` uniform superposition initialization before non-diagonal `TRX`/`TRY`/`TRZ` data re-uploading, native `qml.TAdd` ring entanglement, and `GellMann` ($\lambda_3, \lambda_8$) multi-class readout on PennyLane `default.qutrit`.
-4. **Matched Qubit Baseline & Real Quantum SHAP:** Benchmarked across **3 random seeds** against a matched 8-wire Qubit VQC (`72` params), Logistic Regression (`130` params), SVM, Random Forest, XGBoost, and MLP (`64-32`), with Kernel SHAP computed directly on `QutritClassifier`.
+4. **Matched Qubit Baseline & Real Quantum Kernel SHAP:** Benchmarked across **3 random seeds** against a matched 8-wire Qubit VQC (`72` params), Logistic Regression (`130` params), SVM, Random Forest, XGBoost, and MLP (`64-32`), with Kernel SHAP computed directly on `QutritClassifier`.
 5. **Interactive Web UI:** Includes a full-stack Flask application featuring a live drawing canvas, dynamic downsampler, and real-time quantum inference engine.
 
 ---
@@ -54,7 +54,7 @@ Evaluated on **10-class MNIST & Fashion-MNIST** ($N_{\text{train}}=1{,}000, N_{\
 
 | Model | Params / Nodes | Fashion-MNIST 10-Cls | MNIST 10-Cls | Binary MNIST (`0 vs 1`) |
 | :--- | :---: | :---: | :---: | :---: |
-| **Qubit VQC (Matched 8w, $\pi/2$)** | 242 / 72 | **53.00 ± 1.34%** | **37.87 ± 2.42%** | **93.33 ± 1.18%** |
+| **Qubit VQC (Matched 8w, $\pi/2$)** | 242 / 72 | **53.00 ± 1.34%** | **37.07 ± 1.89%** | **93.33 ± 1.18%** |
 | **Qutrit VQC ($d=3$, `radix_pack`)** | 242 / 72 | 39.60 ± 1.57% | 25.40 ± 1.14% | 76.67 ± 7.80% |
 | **Qutrit VQC ($d=3$, `native_ternary`)** | 242 / 72 | 39.33 ± 2.74% | 20.13 ± 1.20% | — |
 | **Logistic Regression** | 130 / 13 | **72.93 ± 2.11%** | 78.53 ± 2.38% | 98.75 ± 1.02% |
@@ -63,7 +63,9 @@ Evaluated on **10-class MNIST & Fashion-MNIST** ($N_{\text{train}}=1{,}000, N_{\
 | **XGBoost** | 16,469 / 666 | 70.33 ± 1.20% | 75.73 ± 2.22% | **99.17 ± 0.59%** |
 | **Classical MLP (64-32)** | 3,242 / 2,945 | 72.67 ± 0.34% | **82.33 ± 1.25%** | **99.17 ± 0.59%** |
 
-> *Honest finding:* Adding a matched `16 → 10` readout head, `CosineAnnealingLR`, and `1,000` training samples lifted Qutrit VQC from `25.60% → 39.60%` on Fashion-MNIST (`18.40% → 25.40%` on MNIST). However, once the Qubit VQC's $\pi$ symmetry trap was fixed ($\pi/2$), the 2-level Qubit VQC converged faster than the 3-level $SU(3)$ Qutrit VQC under a 25-epoch Adam budget (`53.00% vs. 39.60%`), while Qutrits retain a $1.5\times$ wire packing advantage ($12 \to 8$ wires). Classical models remain ahead at `72.9–82.8%`.
+> *Matched-encoding note:* Qubit figures above pair with Qutrit `radix_pack`; the `native_ternary`-paired Qubit runs scored `52.33%` (Fashion-MNIST) and `37.87%` (MNIST). Parameter counts (support vectors / tree nodes) are measured at the stated `N_train`, not fixed model constants.
+
+> *Honest finding:* Adding a matched `16 → 10` readout head, `CosineAnnealingLR`, and `1,000` training samples lifted Qutrit VQC from `25.60% → 39.60%` on Fashion-MNIST (`18.00% → 25.40%` on MNIST). However, once the Qubit VQC's $\pi$ symmetry trap was fixed ($\pi/2$), the 2-level Qubit VQC converged faster than the 3-level $SU(3)$ Qutrit VQC under a 25-epoch Adam budget (`53.00% vs. 39.60%`), while Qutrits retain $1.5\times$ fewer wires ($12 \to 8$, a 33.3\% reduction). Classical models remain ahead at `72.9–82.8%`.
 
 ---
 
