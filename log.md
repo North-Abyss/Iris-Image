@@ -32,3 +32,11 @@
   - MNIST 10-class: Qutrit VQC `25.40 ± 1.14%` (`radix_pack`), Qubit VQC `37.87 ± 2.42%`, MLP `82.33 ± 1.25%`.
   - Binary MNIST (`0 vs 1`): Qutrit VQC `76.67 ± 7.80%`, Qubit VQC `93.33 ± 1.18%`, MLP/XGBoost `99.17 ± 0.59%`.
   - Regenerated publication figures (`fig2`–`fig5`) in `full-paper/figures/` and synced `showcase_graphs/`.
+
+## [2026-12-15 23:00] Data Ignore Cleanup, Scaling Proof & `gitsync.sh` v0.6.0
+- **Goal:** Keep downloaded datasets out of Git, document the `v1 → v2` scaling evidence, and modernize the sync script.
+- **Git Hygiene (`.gitignore`):** Replaced `data/MNIST/` with `data/*` and placed `!data/.gitkeep` *after* it so every dataset download (`MNIST/`, `FashionMNIST/`, …) is ignored while the tracked `data/.gitkeep` is preserved.
+- **Scaling Proof (`docs/SCALING_AND_ABLATION.md`):** Added a 3-seed controlled ablation table (`500 → 1,000` samples, `15 → 25` epochs, `StepLR → CosineAnnealingLR`, `16 → 10` readout head, $\pi \to \pi/2$ qubit fix) documenting Qutrit gains (`25.60% → 39.60%`, `1.55×`) and matched-Qubit gains (`10.00% → 53.00%`, `5.30×`), plus the resolution-independent 33.3% wire-reduction law. Linked it from `README.md` and `docs/README.md`.
+- **Paper (`full-paper/main.tex`, §4.2):** Added a concise *Scaling & Optimization Sensitivity* paragraph; `tectonic` recompiles cleanly to the 10-page LNEE limit.
+- **Tooling (`gitsync.sh`):** Upgraded to the Universal `v0.6.0` structure from `../PT/git-sync.sh` — `--sync`, `-m/--message`, `-b/--branch`, `-t/--tag`, `--skip-ci`, `--watch`, `-v/--version`, `-h/--help`, rebase-aware pull/push, and `gh run watch` on `benchmark_matrix.yml`.
+- **Why:** Makes the scaling argument auditable and keeps the public repo free of multi-GB dataset artifacts while preserving a single-command, CI-aware publish workflow.

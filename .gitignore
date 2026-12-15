@@ -35,8 +35,8 @@ Thumbs.db
 *.pkl
 *.pt
 *.pth
+data/*
 !data/.gitkeep
-data/MNIST/
 
 # Outputs
 outputs/*

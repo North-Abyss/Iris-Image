@@ -15,6 +15,7 @@ Comprehensive engineering and theoretical documentation is available in the [`do
 * 🔬 **[Architecture & Quantum Theory](docs/ARCHITECTURE.md):** Mathematical formulation of the lossless $2^3 \to 3^2$ radix conversion, SU(3) subgroup rotations, CSUM ring entanglement, and Gell-Mann observable measurement.
 * 🚀 **[Getting Started & Developer Guide](docs/GETTING_STARTED.md):** Environment setup, CLI training runner, Flask web dashboard launch, and interactive inference instructions.
 * 📊 **[Explainability & Benchmarks](docs/EXPLAINABILITY_AND_BENCHMARKS.md):** Empirical comparison tables (Qutrit VQC vs. SVM, RF, XGBoost, MLP), parameter efficiency frontier, and Quantum SHAP stroke attribution analysis.
+* 📈 **[Scaling & Long-Term Viability](docs/SCALING_AND_ABLATION.md):** Controlled `v1 → v2` ablation across 3 seeds documenting data/epoch/readout scaling gains and the resolution-independent 33.3% wire-reduction law.
 
 ---
 
@@ -123,7 +124,8 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) to draw digits and run live 
 │   ├── README.md                    #   Documentation index
 │   ├── ARCHITECTURE.md              #   Mathematical & quantum circuit formulation
 │   ├── GETTING_STARTED.md           #   Developer & setup guide
-│   └── EXPLAINABILITY_AND_BENCHMARKS.md # Benchmark tables & SHAP attribution
+│   ├── EXPLAINABILITY_AND_BENCHMARKS.md # Benchmark tables & SHAP attribution
+│   └── SCALING_AND_ABLATION.md       #   Controlled v1→v2 scaling proof & wire-reduction law
 │
 ├── src/                             # Core Python codebase
 │   ├── main.py                      #   Pipeline orchestration entry point
