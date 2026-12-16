@@ -19,6 +19,7 @@ import sys
 import unittest
 from pathlib import Path
 
+import joblib
 import numpy as np
 from PIL import Image
 
@@ -87,6 +88,36 @@ class AppSmoke(unittest.TestCase):
 
         self.assertGreater(abs(probs[0] - probs[1]), 1e-3,
                            f"constant/collapsed output: bar={probs[0]} ring={probs[1]}")
+
+    def test_real_held_out_digits_are_non_constant(self):
+        """Undeniable proof: real MNIST 0/1 samples must not collapse to one class."""
+        checkpoint = ROOT / "models" / "latest" / "qutrit_vqc_weights.pt"
+        eval_path = ROOT / "models" / "latest" / "eval_data.pkl"
+        if not checkpoint.exists() or not eval_path.exists():
+            if os.environ.get("REQUIRE_MODEL") == "1":
+                self.fail("models/latest/ checkpoint missing with REQUIRE_MODEL=1")
+            self.skipTest("models/latest/ checkpoint not present; run ./run.sh first")
+        data = joblib.load(eval_path)
+        X, y = data["X_test_selected"], data["y_test"]
+        results = []
+        for label in (0, 1):
+            for index in np.where(y == label)[0][:3]:
+                response = self.client.post(
+                    "/api/predict", json={"pixels": [float(v) for v in X[index]]}
+                )
+                self.assertEqual(response.status_code, 200)
+                payload = response.get_json()
+                self.assertEqual(len(payload["trit_vector"]), 8)
+                results.append((int(label), int(payload["prediction"]),
+                                float(payload["raw_prob"])))
+        predictions = {item[1] for item in results}
+        probabilities = [item[2] for item in results]
+        self.assertGreater(len(predictions), 1,
+                           f"collapsed to one class on real digits: {predictions}")
+        self.assertGreater(float(np.std(probabilities)), 1e-3,
+                           f"constant probabilities on real digits: {probabilities}")
+        self.assertGreaterEqual(sum(p == y_true for y_true, p, _ in results), 4,
+                                "fewer than 4/6 real held-out digits correct")
 
     def test_predict_image_full_28x28_pipeline(self):
         checkpoint = ROOT / "models" / "latest" / "qutrit_vqc_weights.pt"
