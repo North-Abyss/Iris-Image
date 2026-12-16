@@ -43,15 +43,15 @@ chmod +x run.sh
 You can run the end-to-end pipeline directly via the Python entry point:
 
 ```bash
-python3 src/main.py
+PYTHONPATH=src python3 src/main.py --task fashion_multiclass --feature-mode dct_12 --encoding radix_pack --epochs 25 --include-qubit
 ```
 
 ### What Happens During Execution?
-1. **Data Loading:** Automatically fetches authentic MNIST samples for classes $0$ and $1$ ($N_{\text{train}} = 320$, $N_{\text{test}} = 80$).
-2. **Preprocessing:** Downsamples to $4 \times 3$ (12 pixels) and median-thresholds into 12-bit sequences.
-3. **Radix Conversion:** Compresses 12 bits into 8 trits ($2^3 \to 3^2$ algorithm).
-4. **Classical Baselines:** Trains and benchmarks SVM (RBF), Random Forest, XGBoost, and a classical 2-layer MLP.
-5. **Quantum Optimization:** Simulates the 8-wire Qutrit VQC over 15 epochs using PennyLane's `default.qutrit` engine.
+1. **Data Loading:** Fetches TorchVision Fashion-MNIST (`1,000/500`), MNIST 10-class (`1,000/500`), or Binary MNIST `0 vs 1` (`320/80`).
+2. **Preprocessing:** Extracts 12-dim 2D-DCT features (10-class) or $4 \times 3$ bilinear pixels (binary) and thresholds into 12-bit sequences.
+3. **Radix Conversion:** Compresses 12 bits into 8 trits ($2^3 \to 3^2$ packing).
+4. **Classical Baselines:** Trains and benchmarks Logistic Regression, SVM (RBF), Random Forest, XGBoost, and a classical 2-layer MLP (`64-32`).
+5. **Quantum Optimization:** Simulates the 8-wire Qutrit VQC (and matched 8-wire Qubit VQC when `--include-qubit` is passed) using PennyLane and PyTorch `CosineAnnealingLR` (`./run.sh` defaults to a quick 5-epoch `mnist_multiclass` smoke run; `v2` benchmarks use 25 epochs).
 6. **Artifact Export:** Saves model checkpoints to `models/` and training curves to `showcase_graphs/`.
 
 ---

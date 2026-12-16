@@ -27,8 +27,8 @@ Welcome to the technical documentation for **Iris-Image**, an open-source Quantu
 
 3. **Compact Qutrit VQC (72 Trainable Weights):**
    - Built on PennyLane's `default.qutrit` simulation engine.
-   - Employs 3 variational layers with 3-parameter SU(3) subspace rotations ($R_x, R_z$ across $\{|0\rangle, |1\rangle\}$ and $\{|1\rangle, |2\rangle\}$) and circular Controlled-SUM (CSUM) ring entanglement.
-   - Achieves **98.75% test accuracy** and **98.82% F1 score** on MNIST digit classification while reducing parameter footprints by over **97%**.
+   - Employs 3 variational layers with 3-parameter SU(3) subspace rotations (`TRX[0,1]`, `TRY[1,2]`, `TRZ[0,2]`) and circular `TAdd` ring entanglement (`72` quantum weights; `242` total parameters with the `16 → 10` multi-class readout head).
+   - Evaluated across 3 random seeds on 10-class Fashion-MNIST (`39.60 ± 1.57%`), 10-class MNIST (`25.40 ± 1.14%`), and Binary MNIST `0 vs 1` (`76.67 ± 7.80%`) with `33.3%` fewer quantum wires (`12 → 8`) than binary qubit encoding.
 
 4. **Transparent Quantum Explainability (Quantum Kernel SHAP):**
    - Integrated KernelExplainer wrapper attributing quantum measurement shifts directly back to the spatial pixel grid, proving the model attends to authentic digit stroke contours.

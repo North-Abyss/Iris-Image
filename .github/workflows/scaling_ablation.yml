@@ -10,7 +10,7 @@ on:
         type: choice
         options: [fast, quantum, all]
       qutrit_seeds:
-        description: 'Seeds for the Qutrit VQC shards (Phase 3 uses 123,2027)'
+        description: 'Single seed per dispatch for Q1 (S-large/E-long take ~2.5h/seed; 300m cap)'
         required: false
         default: '42'
 

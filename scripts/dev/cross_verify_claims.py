@@ -111,9 +111,10 @@ def main():
 
     for name in ("docs", "README", "paper"):
         body = texts[name].lower()
-        check(f"{name} uses 'consistent with' and 'non-monotonic'",
-              "consistent with" in body and "non-monotonic" in body or
-              "nonmonotonic" in body or "non-monotonic" in body)
+        check(
+            f"{name} uses 'consistent with' and 'non-monotonic'",
+            "consistent with" in body and ("non-monotonic" in body or "nonmonotonic" in body),
+        )
 
     # Anchor config vs local v2 artifacts (available on this laptop).
     anchors = json.loads(ANCHOR.read_text())

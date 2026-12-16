@@ -11,7 +11,8 @@ A demo backed by an under-trained checkpoint predicts one class for every real
 digit. This script makes the local demo reproducibly non-constant and auditable.
 
 [USAGE]
-Run with /home/ksy/.venv/bin/python (it imports src/data/loader.py, which needs torch).
+Run inside the project's activated Python environment (e.g., .venv/bin/python;
+it imports src/data/loader.py, which needs torch).
 """
 
 import argparse

@@ -5,16 +5,21 @@ set -e
 
 echo "🚀 Initializing Iris-Image Pipeline..."
 
-# 1. Locate and activate virtual environment
-SHARED_VENV="/mnt/sda5/Projects/QT/.venv"
-LOCAL_VENV=".venv"
+# 1. Locate and activate virtual environment (no hardcoded absolute paths in public files)
+if [ -f ".env" ]; then
+    set -a; source ".env"; set +a
+fi
 
-if [ -d "$LOCAL_VENV" ]; then
+LOCAL_VENV=".venv"
+if [ -n "${PYTHON_ENV:-}" ] && [ -d "$PYTHON_ENV" ]; then
+    echo "🔄 Using PYTHON_ENV from .env: $PYTHON_ENV"
+    source "$PYTHON_ENV/bin/activate"
+elif [ -d "$LOCAL_VENV" ]; then
     echo "🔄 Using local virtual environment..."
     source "$LOCAL_VENV/bin/activate"
-elif [ -d "$SHARED_VENV" ]; then
+elif [ -d "../QT/.venv" ]; then
     echo "🔄 Using shared Q-Ternary virtual environment..."
-    source "$SHARED_VENV/bin/activate"
+    source "../QT/.venv/bin/activate"
 else
     echo "📦 Creating Python virtual environment..."
     python3 -m venv "$LOCAL_VENV"

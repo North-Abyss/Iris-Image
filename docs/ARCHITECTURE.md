@@ -103,4 +103,4 @@ $$\langle \hat{\lambda}_3^{(w)} \rangle = \langle \psi_{\text{final}} | (\mathbb
 The classification output $\hat{y} \in (0, 1)$ is evaluated via a collective sigmoid activation:
 $$\hat{y} = \sigma\left(\sum_{w=0}^{7} \langle \hat{\lambda}_3^{(w)} \rangle\right) = \frac{1}{1 + \exp\left(-\sum_{w=0}^{7} \langle \hat{\lambda}_3^{(w)} \rangle\right)}$$
 
-Optimization is driven by Binary Cross-Entropy (BCE) loss using the Adam optimizer with initial learning rate $\eta = 0.01$.
+For binary tasks, optimization uses Binary Cross-Entropy with Logits (`BCEWithLogitsLoss`); for 10-class tasks, both $\hat{\lambda}_3$ and $\hat{\lambda}_8$ are measured across all 8 wires into a matched `16 → 10` linear readout head (`242` total parameters) trained with `CrossEntropyLoss`. Both regimes use `Adam` ($\eta_0 = 0.05$ in `v2` / scaling runs; default `0.03` in `train_quantum_model`) with `CosineAnnealingLR(eta_min=1e-3)`.

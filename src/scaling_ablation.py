@@ -267,10 +267,9 @@ def run_sweep(args):
                             args.feature_mode, args.encoding,
                         )
                     bundle, bundle_comp, X_qb_tr, X_qb_te = cache[(seed, n_train, epochs)]
-                    # C1's budget is solver iterations; C2 max_iter tracks the epoch level.
-                    max_iter = args.max_iter if model == "Logistic Regression" else (
-                        level if args.factor == "E" and model in CLASSICAL_MODELS else args.max_iter
-                    )
+                    # Keep classical max_iter fixed at args.max_iter (2000) so Factor E
+                    # isolates quantum epoch scaling without confounding the v2 MLP anchor.
+                    max_iter = args.max_iter
                     metrics = train_cell(
                         model, bundle, bundle_comp, X_qb_tr, X_qb_te, seed=seed,
                         epochs=epochs, max_iter=max_iter, batch_size=args.batch_size,
