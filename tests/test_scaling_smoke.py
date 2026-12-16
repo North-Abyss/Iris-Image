@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PY = "/home/ksy/.venv/bin/python"
+PY = sys.executable
 SCRIPT = ROOT / "src" / "scaling_ablation.py"
 
 EXPECTED_PARAMS = {
