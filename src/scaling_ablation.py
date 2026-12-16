@@ -192,8 +192,9 @@ def train_cell(model, bundle, bundle_comp, X_qb_tr, X_qb_te, *, seed, epochs, ma
 
 
 def prepare_bundle(dataset, seed, n_train, n_test, feature_mode, encoding):
+    loader_kind = {"fashion_multiclass": "fashion_mnist", "mnist_multiclass": "mnist"}.get(dataset, dataset)
     bundle = load_torchvision_multiclass(
-        dataset, n_train=n_train, n_test=n_test, seed=seed, feature_mode=feature_mode,
+        loader_kind, n_train=n_train, n_test=n_test, seed=seed, feature_mode=feature_mode,
     )
     preprocessor = Preprocessor(encoding_mode=encoding, n_wires=8)
     bundle_comp = preprocessor.fit_transform(bundle)
@@ -255,7 +256,7 @@ def run_sweep(args):
             is_anchor = (n_train == ANCHOR_N_TRAIN and epochs == ANCHOR_EPOCHS)
             anchor_paths = find_v2_anchor(args.dataset, seed)
             for model in models:
-                anchor_path = None
+                metrics, anchor_path = None, None
                 if is_anchor:
                     metrics, anchor_path = load_anchor_metrics(args.dataset, seed, model)
                 if metrics is None:
