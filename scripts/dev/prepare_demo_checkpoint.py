@@ -9,15 +9,24 @@ local CI artifacts, copies weights + preprocessing artifacts into models/latest/
 [WHY]
 A demo backed by an under-trained checkpoint predicts one class for every real
 digit. This script makes the local demo reproducibly non-constant and auditable.
+
+[USAGE]
+Run with /home/ksy/.venv/bin/python (it imports src/data/loader.py, which needs torch).
 """
 
 import argparse
 import hashlib
 import json
 import shutil
+import sys
 from pathlib import Path
 
+import joblib
+
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "src"))
+from data.loader import DataBundle  # noqa: E402
+from data.preprocessor import Preprocessor  # noqa: E402
 FILES = ("qutrit_vqc_weights.pt", "preprocessor.pkl", "eval_data.pkl",
          "feature_names.pkl")
 ARTIFACT_ROOT = ROOT / "models" / "gh_benchmarks_v2_final"
@@ -54,6 +63,22 @@ def main():
     target.mkdir(parents=True, exist_ok=True)
     for name in FILES:
         shutil.copy2(source / name, target / name)
+
+    # CI artifacts were pickled with an older scikit-learn; refit the stateless
+    # transformer locally on the exact training features so unpickling is clean.
+    evaluation = joblib.load(target / "eval_data.pkl")
+    bundle = DataBundle(
+        X_train=evaluation["X_train_selected"],
+        X_test=evaluation["X_test_selected"],
+        y_train=evaluation.get("y_train", evaluation["y_test"]),
+        y_test=evaluation["y_test"],
+        feature_names=joblib.load(target / "feature_names.pkl"),
+        dataset_name="mnist_binary",
+        num_classes=int(evaluation.get("num_classes", 2)),
+    )
+    local_preprocessor = Preprocessor(encoding_mode="radix_pack", n_wires=8)
+    local_preprocessor.fit_transform(bundle)
+    joblib.dump(local_preprocessor, target / "preprocessor.pkl")
 
     proof = {
         "source_run": str(source.relative_to(ROOT)),

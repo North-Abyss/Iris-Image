@@ -9,14 +9,18 @@ on:
         default: 'all'
         type: choice
         options: [fast, quantum, all]
+      qutrit_seeds:
+        description: 'Seeds for the Qutrit VQC shards (Phase 3 uses 123,2027)'
+        required: false
+        default: '42'
 
 jobs:
   smoke:
     name: Gate — smoke + anchor contract
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: 'pip'
@@ -51,8 +55,8 @@ jobs:
               && sudo dpkg -i /tmp/fastfetch.deb || true
           fi
           fastfetch --pipe || lscpu | head -n 20
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: 'pip'
@@ -74,14 +78,14 @@ jobs:
             --models "Logistic Regression,Classical MLP (64-32),Qubit VQC" \
             --out "models/scaling_ablation/fast_${{ matrix.factor }}_${{ matrix.dataset }}_${{ matrix.seed }}"
       - name: Upload cells
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: scaling-fast-${{ matrix.factor }}-${{ matrix.dataset }}-seed${{ matrix.seed }}
           path: models/scaling_ablation/fast_${{ matrix.factor }}_${{ matrix.dataset }}_${{ matrix.seed }}/*.json
           retention-days: 30
 
   quantum:
-    name: Q1 — ${{ matrix.name }} (seed 42)
+    name: Q1 — ${{ matrix.name }} (seeds ${{ inputs.qutrit_seeds || '42' }})
     needs: smoke
     if: ${{ inputs.tier != 'fast' }}
     runs-on: ubuntu-latest
@@ -103,8 +107,8 @@ jobs:
               && sudo dpkg -i /tmp/fastfetch.deb || true
           fi
           fastfetch --pipe || lscpu | head -n 20
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: 'pip'
@@ -123,11 +127,11 @@ jobs:
             --factor "${{ matrix.factor }}" \
             --levels "${{ matrix.levels }}" \
             --dataset fashion_multiclass \
-            --seeds 42 \
+            --seeds "${{ inputs.qutrit_seeds || '42' }}" \
             --models "Qutrit VQC" \
             --out "models/scaling_ablation/quantum_${{ matrix.name }}"
       - name: Upload cells
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: scaling-quantum-${{ matrix.name }}
           path: models/scaling_ablation/quantum_${{ matrix.name }}/*.json
@@ -139,8 +143,8 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
         with:
           pattern: scaling-*
           path: cells
@@ -148,7 +152,7 @@ jobs:
       - name: Build report
         run: python3 scripts/dev/build_scaling_report.py --cells cells --out outputs
       - name: Upload report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: scaling-report
           path: |
