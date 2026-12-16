@@ -15,7 +15,7 @@ Comprehensive engineering and theoretical documentation is available in the [`do
 * 🔬 **[Architecture & Quantum Theory](docs/ARCHITECTURE.md):** Mathematical formulation of the lossless $2^3 \to 3^2$ radix conversion, SU(3) subgroup rotations, CSUM ring entanglement, and Gell-Mann observable measurement.
 * 🚀 **[Getting Started & Developer Guide](docs/GETTING_STARTED.md):** Environment setup, CLI training runner, Flask web dashboard launch, and interactive inference instructions.
 * 📊 **[Explainability & Benchmarks](docs/EXPLAINABILITY_AND_BENCHMARKS.md):** Empirical comparison tables (Qutrit VQC vs. SVM, RF, XGBoost, MLP), parameter efficiency frontier, and Quantum Kernel SHAP stroke attribution analysis.
-* 📈 **[Scaling & Long-Term Viability](docs/SCALING_AND_ABLATION.md):** Controlled `v1 → v2` ablation across 3 seeds documenting data/epoch/readout scaling gains and the resolution-independent 33.3% wire-reduction law.
+* 📈 **[Scaling & Long-Term Viability](docs/SCALING_AND_ABLATION.md):** Bundled `v1 → v2` comparison plus the controlled one-factor sweep (CI Run 49726929886) and the resolution-independent 33.3% wire-reduction law.
 
 ---
 
@@ -67,6 +67,11 @@ Evaluated on **10-class MNIST & Fashion-MNIST** ($N_{\text{train}}=1{,}000, N_{\
 
 > *Honest finding:* Adding a matched `16 → 10` readout head, `CosineAnnealingLR`, and `1,000` training samples lifted Qutrit VQC from `25.60% → 39.60%` on Fashion-MNIST (`18.00% → 25.40%` on MNIST). However, once the Qubit VQC's $\pi$ symmetry trap was fixed ($\pi/2$), the 2-level Qubit VQC converged faster than the 3-level $SU(3)$ Qutrit VQC under a 25-epoch Adam budget (`53.00% vs. 39.60%`), while Qutrits retain $1.5\times$ fewer wires ($12 \to 8$, a 33.3\% reduction). Classical models remain ahead at `72.9–82.8%`.
 
+> *One-factor sweep (CI Run 49726929886), single seed 42:* Qutrit VQC rose from `32.80%` (`250` samples) to `44.40%` (`2,000`), and from `35.40%` (`5` epochs) to `43.80%` (`40`), but **non-monotonically** (`41.00% → 37.40%` for `500 → 1,000` samples; `41.80% → 37.40%` for `15 → 25` epochs).
+> It stayed below the matched Qubit VQC (`54.53%` max) and classical baselines (`74.53%–76.60%`) at **every** tested setting; Qubit VQC plateaued by `15` epochs on Fashion-MNIST (`53.20%` vs `52.93%` at `40`).
+> These results are **consistent with** optimization budget limiting the qutrit circuit but do not establish it; multi-seed runs are needed. Factor S changes samples *and optimizer steps* (fixed `25` epochs, batch `64`).
+> Full tables and the confounded MLP 40-epoch drop note: [docs/SCALING_AND_ABLATION.md §6](docs/SCALING_AND_ABLATION.md).
+
 ---
 
 ## 📈 Showcase Visualizations
@@ -110,6 +115,8 @@ chmod +x run-app.sh
 ./run-app.sh
 ```
 Open [http://127.0.0.1:5000](http://127.0.0.1:5000) to draw digits and run live quantum predictions.
+
+> **Fresh clones:** `models/*` (including `models/latest/` weights and `preprocessor.pkl`) is git-ignored. Run `./run.sh` once to generate local weights before `./run-app.sh`; the dashboard loads its checkpoint from `models/latest/` and will not work without it. `run-app.sh` reads `PYTHON_ENV` from `.env`, then falls back to `.venv` and `../QT/.venv` — no hardcoded private paths.
 
 ---
 

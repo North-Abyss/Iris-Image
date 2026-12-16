@@ -1,0 +1,105 @@
+"""Non-vacuous Flask demo smoke test.
+
+[WHAT]
+Exercises GET / and POST /api/predict with two deterministic, structurally
+distinct 28x28 digit fixtures (vertical bar vs hollow ring), asserting the exact
+JSON contract and that the Qutrit VQC does not emit a constant probability.
+
+[WHY]
+A smoke test that returns green with an unloaded pipeline or a collapsed circuit
+is worse than no test. Missing checkpoint is an explicit skip (or a hard failure
+with REQUIRE_MODEL=1), never a silent pass.
+"""
+
+import base64
+import importlib.util
+import io
+import os
+import sys
+import unittest
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "src"))
+
+
+def _fixture(kind: str) -> np.ndarray:
+    img = np.zeros((28, 28), dtype=np.float32)
+    if kind == "bar":
+        img[4:24, 13:16] = 1.0
+    else:
+        img[5:23, 5:9] = 1.0
+        img[5:23, 19:23] = 1.0
+        img[5:9, 5:23] = 1.0
+        img[19:23, 5:23] = 1.0
+    return img
+
+
+def _downsample_12(img: np.ndarray):
+    small = Image.fromarray((img * 255).astype("uint8")).resize((3, 4), Image.Resampling.BILINEAR)
+    return (np.array(small, dtype=np.float32) / 255.0).flatten().tolist()
+
+
+def _png_data_url(img: np.ndarray) -> str:
+    buf = io.BytesIO()
+    Image.fromarray((img * 255).astype("uint8")).save(buf, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+class AppSmoke(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location("iris_api_app", ROOT / "src" / "api" / "app.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        cls.client = module.app.test_client()
+
+    def test_index_returns_200(self):
+        self.assertEqual(self.client.get("/").status_code, 200)
+
+    def test_predict_is_non_vacuous_and_non_constant(self):
+        checkpoint = ROOT / "models" / "latest" / "qutrit_vqc_weights.pt"
+        if not checkpoint.exists():
+            if os.environ.get("REQUIRE_MODEL") == "1":
+                self.fail("models/latest/qutrit_vqc_weights.pt missing with REQUIRE_MODEL=1")
+            self.skipTest("models/latest/ checkpoint not present; run ./run.sh first")
+
+        responses = [
+            self.client.post("/api/predict", json={"pixels": _downsample_12(_fixture(kind))})
+            for kind in ("bar", "ring")
+        ]
+        probs = []
+        for response in responses:
+            self.assertEqual(response.status_code, 200, response.get_data(as_text=True)[:300])
+            payload = response.get_json()
+            self.assertEqual(payload.get("status"), "success")
+            self.assertEqual(len(payload["trit_vector"]), 8)
+            flat_shap = [value for row in payload["shap_attribution"] for value in row]
+            self.assertEqual(len(flat_shap), 12)
+            prob = float(payload["raw_prob"])
+            self.assertGreaterEqual(prob, 0.0)
+            self.assertLessEqual(prob, 1.0)
+            probs.append(prob)
+
+        self.assertGreater(abs(probs[0] - probs[1]), 1e-3,
+                           f"constant/collapsed output: bar={probs[0]} ring={probs[1]}")
+
+    def test_predict_image_full_28x28_pipeline(self):
+        checkpoint = ROOT / "models" / "latest" / "qutrit_vqc_weights.pt"
+        if not checkpoint.exists():
+            self.skipTest("models/latest/ checkpoint not present; run ./run.sh first")
+        response = self.client.post(
+            "/predict_image", json={"image": _png_data_url(_fixture("bar"))}
+        )
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True)[:300])
+        payload = response.get_json()
+        self.assertEqual(len(payload["trit_vector"]), 8)
+        self.assertIn("raw_prob", payload)
+
+
+if __name__ == "__main__":
+    unittest.main()

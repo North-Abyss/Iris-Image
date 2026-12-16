@@ -5,18 +5,22 @@ set -e
 
 echo "🚀 Starting Q-Ternary VQC Platform..."
 
-# 1. Locate and activate virtual environment
-SHARED_VENV="/mnt/sda5/Projects/QT/.venv"
-LOCAL_VENV=".venv"
+# 1. Locate and activate virtual environment (no hardcoded absolute paths in public files)
+if [ -f ".env" ]; then
+    set -a; source .env; set +a
+fi
 
-if [ -d "$SHARED_VENV" ]; then
-    echo "🔄 Using shared Q-Ternary virtual environment..."
-    source "$SHARED_VENV/bin/activate"
-elif [ -d "$LOCAL_VENV" ]; then
+if [ -n "${PYTHON_ENV:-}" ] && [ -d "$PYTHON_ENV" ]; then
+    echo "🔄 Using PYTHON_ENV from .env: $PYTHON_ENV"
+    source "$PYTHON_ENV/bin/activate"
+elif [ -d ".venv" ]; then
     echo "🔄 Using local virtual environment..."
-    source "$LOCAL_VENV/bin/activate"
+    source ".venv/bin/activate"
+elif [ -d "../QT/.venv" ]; then
+    echo "🔄 Using shared Q-Ternary virtual environment..."
+    source "../QT/.venv/bin/activate"
 else
-    echo "📦 Virtual environment not found. Please run ./run.sh first to install dependencies."
+    echo "📦 Virtual environment not found. Run ./run.sh or set PYTHON_ENV in .env."
     exit 1
 fi
 

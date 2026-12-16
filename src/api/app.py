@@ -26,7 +26,9 @@ from PIL import Image
 from classical.baselines import count_model_parameters
 from quantum.qutrit_model import QutritClassifier
 
-app = Flask(__name__)
+_API_DIR = os.path.dirname(os.path.abspath(__file__))
+app = Flask(__name__, template_folder=os.path.join(_API_DIR, "templates"),
+            static_folder=os.path.join(_API_DIR, "static"))
 app.config['MAX_CONTENT_LENGTH'] = 32 * 1024 * 1024  # 32MB max upload
 
 # Global state for loaded pipeline
@@ -297,10 +299,19 @@ def model_info():
 
 # Maintain backward compatibility
 @app.route('/predict', methods=['POST'])
+@app.route('/api/predict', methods=['POST'])
 def legacy_predict():
-    if request.is_json and 'features' in request.json:
-        return predict_pixels()
-    return jsonify({"error": "Please use /predict_image or /predict_pixels"}), 400
+    """Backward-compatible JSON entry point: accepts 'pixels' or 'features' (12 floats)."""
+    if quantum_model is None or preprocessor is None:
+        return jsonify({"error": "Quantum model not ready."}), 503
+    data = request.get_json(silent=True) or {}
+    pixels = data.get('pixels') if data.get('pixels') is not None else data.get('features')
+    if pixels is None or len(pixels) != 12:
+        return jsonify({"error": "Expected 12 floats in 'pixels' or 'features', or use /predict_image"}), 400
+    try:
+        return jsonify(_process_pixels_and_predict(np.array(pixels, dtype=np.float32)))
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=5000, debug=False)
