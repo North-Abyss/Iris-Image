@@ -45,6 +45,13 @@ jobs:
           - { task: mnist_binary, feature_mode: bilinear, encoding: radix_pack, seed: 2027 }
 
     steps:
+      - name: Runner system info (fastfetch)
+        run: |
+          if ! command -v fastfetch >/dev/null 2>&1; then
+            curl -fsSL -o /tmp/fastfetch.deb https://github.com/fastfetch-cli/fastfetch/releases/latest/download/fastfetch-linux-amd64.deb \
+              && sudo dpkg -i /tmp/fastfetch.deb || true
+          fi
+          fastfetch --pipe || lscpu | head -n 20
       - name: Checkout repository
         uses: actions/checkout@v4
 
