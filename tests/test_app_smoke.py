@@ -139,7 +139,9 @@ class AppSmoke(unittest.TestCase):
         tasks_payload = tasks_resp.get_json()
         self.assertEqual(tasks_payload.get("status"), "success")
         task_ids = {t["id"] for t in tasks_payload["tasks"]}
-        self.assertEqual(task_ids, {"mnist_binary", "mnist_multiclass", "fashion_multiclass"})
+        self.assertTrue(
+            {"mnist_binary", "mnist_multiclass", "fashion_multiclass"}.issubset(task_ids)
+        )
 
         bench_resp = self.client.get("/api/benchmarks")
         self.assertEqual(bench_resp.status_code, 200)

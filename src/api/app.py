@@ -28,6 +28,7 @@ from PIL import Image
 from classical.baselines import count_model_parameters, get_all_baselines
 from data.loader import _extract_image_features
 from quantum.qutrit_model import QutritClassifier
+from quantum.qutrit_simple_cluster import QutritSimpleNet
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
 from sklearn.model_selection import StratifiedKFold
 
@@ -67,6 +68,20 @@ TASK_SPECS: Dict[str, Dict[str, Any]] = {
         "feature_mode": "dct_12",
         "class_names": FASHION_CLASSES,
     },
+    "mnist_cluster": {
+        "title": "10-Class MNIST — Lossless 2-Qutrit Clusters",
+        "short_title": "MNIST Cluster",
+        "num_classes": 10,
+        "feature_mode": "cluster_patches",
+        "class_names": DIGIT_CLASSES,
+    },
+    "fashion_cluster": {
+        "title": "10-Class Fashion-MNIST — Lossless 2-Qutrit Clusters",
+        "short_title": "Fashion Cluster",
+        "num_classes": 10,
+        "feature_mode": "cluster_patches",
+        "class_names": FASHION_CLASSES,
+    },
 }
 
 # Cache of loaded pipelines per task
@@ -92,6 +107,10 @@ def _find_task_model_dir(task: str) -> Optional[str]:
             return root_models
         return None
 
+    if task in ("mnist_cluster", "fashion_cluster"):
+        source_task = "mnist_multiclass" if task == "mnist_cluster" else "fashion_multiclass"
+        cluster_dir = os.path.join(REPO_ROOT, "models", f"cluster_{source_task}")
+        return cluster_dir if os.path.exists(os.path.join(cluster_dir, "cluster_weights.pt")) else None
     for seed in (123, 42, 2027):
         pattern = os.path.join(
             REPO_ROOT,
@@ -105,6 +124,44 @@ def _find_task_model_dir(task: str) -> Optional[str]:
             if os.path.exists(os.path.join(cand, "qutrit_vqc_weights.pt")):
                 return cand
     return None
+
+
+def _center_and_normalize_mnist_canvas(arr_28: np.ndarray) -> np.ndarray:
+    """[WHAT] Crop, scale to 20px, and center a 28x28 digit by center-of-mass.
+
+    [WHY] Raw user strokes often sit off-center or at the wrong scale; MNIST-style
+    centering makes quick-drawn 4/7/8/9 distinguishable across all task models.
+    Empty canvases return zeros unchanged instead of failing the bbox crop.
+    """
+    img = np.asarray(arr_28, dtype=np.float32)
+    if img.ndim != 2 or img.shape != (28, 28) or img.max() <= 1e-6:
+        return np.zeros((28, 28), dtype=np.float32)
+    mask = img > 1e-6
+    ys, xs = np.nonzero(mask)
+    y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max()
+    crop = img[y0:y1 + 1, x0:x1 + 1]
+    scale = 20.0 / max(crop.shape)
+    new_w = max(1, int(round(crop.shape[1] * scale)))
+    new_h = max(1, int(round(crop.shape[0] * scale)))
+    zoom = np.array(
+        Image.fromarray((np.clip(crop, 0, 1) * 255).astype("uint8")).resize(
+            (new_w, new_h), Image.Resampling.BILINEAR
+        ),
+        dtype=np.float32,
+    ) / 255.0
+    mass = zoom.sum()
+    if mass <= 1e-7:
+        return np.zeros((28, 28), dtype=np.float32)
+    yy, xx = np.mgrid[0:new_h, 0:new_w].astype(np.float32)
+    cy, cx = float((yy * zoom).sum() / mass), float((xx * zoom).sum() / mass)
+    out = np.zeros((28, 28), dtype=np.float32)
+    oy = int(round(14 - cy))
+    ox = int(round(14 - cx))
+    sy0, sy1 = max(0, -oy), min(new_h, 28 - oy)
+    sx0, sx1 = max(0, -ox), min(new_w, 28 - ox)
+    if sy1 > sy0 and sx1 > sx0:
+        out[oy + sy0:oy + sy1, ox + sx0:ox + sx1] = zoom[sy0:sy1, sx0:sx1]
+    return out
 
 
 def _build_eval_samples(task: str, eval_data: Dict[str, Any], spec: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -136,6 +193,7 @@ def _build_eval_samples(task: str, eval_data: Dict[str, Any], spec: Dict[str, An
         })
         if all(v >= per_class_limit for v in counts.values()):
             break
+    samples.sort(key=lambda sample: (sample["label"], sample["id"]))
     return samples
 
 
@@ -149,10 +207,40 @@ def load_task_pipeline(task: str, target_dir: Optional[str] = None) -> Optional[
         return None
 
     model_dir = target_dir or _find_task_model_dir(task)
-    if not model_dir or not os.path.exists(os.path.join(model_dir, "preprocessor.pkl")):
+    if not model_dir:
+        return None
+    is_cluster = task in ("mnist_cluster", "fashion_cluster")
+    if not is_cluster and not os.path.exists(os.path.join(model_dir, "preprocessor.pkl")):
         return None
 
     try:
+        if is_cluster:
+            state = torch.load(os.path.join(model_dir, "cluster_weights.pt"), map_location="cpu", weights_only=True)
+            state = {("head.weight" if k == "head_weight" else "head.bias" if k == "head_bias" else k): v
+                     for k, v in state.items()}
+            q_model = QutritSimpleNet(num_classes=10, n_layers=state["q_weights"].shape[0])
+            q_model.load_state_dict(state)
+            q_model.eval()
+            metrics_path = os.path.join(model_dir, "metrics_summary.json")
+            metrics_summary = {}
+            if os.path.exists(metrics_path):
+                with open(metrics_path, "r") as handle:
+                    metrics_summary = json.load(handle)
+            eval_data = {}
+            eval_path = os.path.join(model_dir, "eval_data.pkl")
+            if os.path.exists(eval_path):
+                eval_data = joblib.load(eval_path)
+            bundle = {
+                "task": task, "spec": spec, "model_dir": model_dir,
+                "preprocessor": None, "feature_selector": None, "quantum_model": q_model,
+                "classical_baselines": {}, "eval_samples": _build_eval_samples(task, eval_data, spec),
+                "eval_data": eval_data, "metrics_summary": metrics_summary,
+                "feature_mode": "cluster_patches",
+            }
+            TASK_PIPELINES[task] = bundle
+            print(f"✅ [{task}] Lossless cluster loaded (Params: {sum(p.numel() for p in q_model.parameters())})")
+            return bundle
+
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             prep = joblib.load(os.path.join(model_dir, "preprocessor.pkl"))
@@ -196,7 +284,8 @@ def load_task_pipeline(task: str, target_dir: Optional[str] = None) -> Optional[
                     try:
                         baselines[name] = joblib.load(fpath)
                     except Exception as exc:
-                        print(f"⚠️ Could not load baseline {name} for {task}: {exc}")
+                        reason = str(exc).splitlines()[0][:120]
+                        print(f"ℹ️ Skipped baseline {name} for {task} (incompatible checkpoint: {reason})")
 
         metrics_path = os.path.join(model_dir, "metrics_summary.json")
         metrics_summary = {}
@@ -302,6 +391,51 @@ def get_samples():
     })
 
 
+def _cluster_predict(arr_28: np.ndarray, task: str) -> Dict[str, Any]:
+    """[WHAT] Predict with the lossless 2-qutrit cluster on a centered 28x28 digit."""
+    bundle = _get_bundle(task)
+    if bundle is None:
+        raise RuntimeError(f"Task '{task}' is not loaded.")
+    spec = bundle["spec"]
+    started = time.time()
+    img = np.asarray(arr_28, dtype=np.float32)
+    if task.startswith("mnist"):
+        img = _center_and_normalize_mnist_canvas(img)
+    tensor = torch.from_numpy(img).float().div(255.0 if img.max() > 1.0 else 1.0).unsqueeze(0).unsqueeze(0)
+    with torch.no_grad():
+        probs = torch.softmax(bundle["quantum_model"](tensor), dim=1).cpu().numpy()[0]
+    pred = int(np.argmax(probs))
+    return {
+        "status": "success",
+        "prediction": pred,
+        "predicted_label": spec["class_names"][pred],
+        "predicted_confidence": round(float(probs[pred]) * 100, 2),
+        "num_classes": spec["num_classes"],
+        "feature_mode": "cluster_patches",
+        "confidence_0": round(float(probs[0]) * 100, 2),
+        "confidence_1": round(float(probs[1]) * 100, 2),
+        "raw_prob": round(float(probs[pred]), 4),
+        "class_probs": [
+            {"class_id": i, "label": spec["class_names"][i], "prob": round(float(p) * 100, 2)}
+            for i, p in enumerate(probs)
+        ],
+        "trit_vector": [int(v) for v in bundle["quantum_model"].patch_tensor(tensor)[0][:8]],
+        "downsampled_grid": [[round(float(v), 3) for v in row] for row in np.array(
+            Image.fromarray((np.clip(img, 0, 1) * 255).astype("uint8")).resize((3, 4), Image.Resampling.BILINEAR),
+            dtype=np.float32,
+        ) / 255.0],
+        "binarized_grid": [[int(v > img.mean()) for v in row] for row in np.array(
+            Image.fromarray((np.clip(img, 0, 1) * 255).astype("uint8")).resize((3, 4), Image.Resampling.BILINEAR),
+            dtype=np.float32,
+        ) / 255.0],
+        "latency_ms": round((time.time() - started) * 1000, 1),
+        "metrics": {"wires_before": 81, "wires_after": 18, "wire_reduction_pct": 77.8,
+                    "quantum_params": int(sum(p.numel() for p in bundle["quantum_model"].parameters()))},
+        "shap_attribution": [[0.0] * 3 for _ in range(4)],
+        "classical_comparison": {},
+    }
+
+
 def _process_pixels_and_predict(flat_pixels: np.ndarray, task: str = "mnist_binary") -> Dict[str, Any]:
     """Run the 4-stage pipeline, classical comparison, and perturbation attribution."""
     bundle = _get_bundle(task)
@@ -389,7 +523,10 @@ def _process_pixels_and_predict(flat_pixels: np.ndarray, task: str = "mnist_bina
         perturbed[i, i] = baseline_val[i]
     pert_comp = prep.transform(perturbed)
     with torch.no_grad():
-        pert_out = q_model(torch.tensor(pert_comp, dtype=torch.float32)).cpu().numpy()
+        combined = torch.vstack([x_tensor, torch.tensor(pert_comp, dtype=torch.float32)])
+        batch_out = q_model(combined).cpu().numpy()
+        q_out = batch_out[:1]
+        pert_out = batch_out[1:]
     if num_classes == 2:
         diffs = np.abs(q_prob - pert_out.reshape(-1))
     else:
@@ -456,14 +593,24 @@ def predict_image():
         if bundle["feature_mode"] == "dct_12":
             img_28 = img.resize((28, 28), Image.Resampling.BILINEAR)
             arr_28 = np.array(img_28, dtype=np.float32)
+            if task in ("mnist_binary", "mnist_multiclass"):
+                arr_28 = _center_and_normalize_mnist_canvas(arr_28)
             feats, _ = _extract_image_features(
                 torch.from_numpy(arr_28).unsqueeze(0), feature_mode="dct_12"
             )
             flat = feats[0]
         else:
-            img_resized = img.resize((3, 4), Image.Resampling.BILINEAR)
+            img_28 = img.resize((28, 28), Image.Resampling.BILINEAR)
+            arr_28 = np.array(img_28, dtype=np.float32)
+            if task in ("mnist_binary", "mnist_multiclass"):
+                arr_28 = _center_and_normalize_mnist_canvas(arr_28)
+            img_resized = Image.fromarray((np.clip(arr_28, 0, 1) * 255).astype("uint8")).resize(
+                (3, 4), Image.Resampling.BILINEAR
+            )
             flat = (np.array(img_resized, dtype=np.float32) / 255.0).flatten()
 
+        if bundle["feature_mode"] == "cluster_patches":
+            return jsonify(_cluster_predict(arr_28, task))
         return jsonify(_process_pixels_and_predict(flat, task=task))
     except Exception as exc:
         import traceback
@@ -483,6 +630,17 @@ def predict_pixels():
         if not pixels or len(pixels) != 12:
             return jsonify({"error": "Expected array of 12 pixel/feature floats"}), 400
         arr = np.array(pixels, dtype=np.float32)
+        bundle = _get_bundle(task)
+        if bundle["feature_mode"] == "cluster_patches":
+            if arr.size == 28 * 28:
+                img_28 = np.clip(arr.reshape(28, 28), 0.0, 1.0)
+            else:
+                grid = np.clip(arr.reshape(4, 3), 0.0, 1.0)
+                img_28 = np.array(
+                    Image.fromarray((grid * 255).astype("uint8")).resize((28, 28), Image.Resampling.BILINEAR),
+                    dtype=np.float32,
+                )
+            return jsonify(_cluster_predict(img_28, task))
         return jsonify(_process_pixels_and_predict(arr, task=task))
     except Exception as exc:
         return jsonify({"error": str(exc)}), 500
@@ -498,6 +656,21 @@ def model_info():
     q_model = bundle["quantum_model"]
     spec = bundle["spec"]
     q_params = int(sum(p.numel() for p in q_model.parameters()))
+    if bundle["feature_mode"] == "cluster_patches":
+        q_metrics = bundle["metrics_summary"]
+        acc = q_metrics.get("accuracy")
+        return jsonify({
+            "status": "success", "task": task, "title": spec["title"],
+            "model_name": "Lossless 2-Qutrit Patch Cluster",
+            "framework": "PyTorch batched 9x9 SU(3)",
+            "feature_mode": "cluster_patches", "num_classes": spec["num_classes"],
+            "quantum_wires": 18, "qudit_dimension": 3, "layers": q_model.n_layers,
+            "trainable_parameters": q_params, "classical_mlp_parameters": 3242,
+            "wire_reduction": "77.8% (81 pixels -> 18 qutrits)",
+            "parameter_reduction": f"{round((1.0 - q_params / 3242) * 100, 2)}%",
+            "test_accuracy": f"{acc * 100:.2f}%" if acc is not None else "N/A",
+            "test_f1": "N/A",
+        })
     mlp_params = (
         count_model_parameters(bundle["classical_baselines"]["Classical MLP"])
         if "Classical MLP" in bundle["classical_baselines"]

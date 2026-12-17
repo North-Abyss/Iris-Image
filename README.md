@@ -118,6 +118,8 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) to draw digits and run live 
 
 > **Fresh clones:** `models/*` (including `models/latest/` weights and `preprocessor.pkl`) is git-ignored. Run `./run.sh` once to generate local weights before `./run-app.sh`; the dashboard loads its checkpoint from `models/latest/` and will not work without it. `run-app.sh` reads `PYTHON_ENV` from `.env`, then falls back to `.venv` and `../QT/.venv` — no hardcoded private paths.
 
+> **Lossless cluster tasks:** `mnist_cluster` / `fashion_cluster` use a 2-qutrit 3×3 patch network (`householder_state_prep` + batched 9×9 SU(3)) with a ≥60% accuracy gate. Generate their local weights with `/home/ksy/.venv/bin/python scripts/dev/train_simple_cluster.py --task mnist_multiclass` (and `fashion_multiclass`); models are git-ignored.
+
 ---
 
 ## 📂 Repository Structure

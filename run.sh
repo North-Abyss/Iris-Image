@@ -53,4 +53,4 @@ python3 src/main.py \
   --shap-samples 2 2>&1 | tee outputs/training_log.txt
 
 echo -e "\n📊 Generating Performance Graphs automatically..."
-python3 test/generate_graphs.py --run-dir models/latest
+python3 scripts/dev/generate_graphs.py --run-dir models/latest

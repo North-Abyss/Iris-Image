@@ -173,7 +173,7 @@ function stopDrawing() {
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(() => {
             predictFromCanvas();
-        }, 180);
+        }, 350);
     }
 }
 
