@@ -55,6 +55,8 @@ class AppSmoke(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         spec = importlib.util.spec_from_file_location("iris_api_app", ROOT / "src" / "api" / "app.py")
+        if spec is None or spec.loader is None:
+            raise RuntimeError("Could not load src/api/app.py module spec")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         cls.client = module.app.test_client()
