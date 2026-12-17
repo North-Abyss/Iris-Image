@@ -13,7 +13,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/North-Abyss/ui-themes@main/dist/universal-themes.min.css">
 
     <!-- Application Stylesheet mapped to Universal Theme Tokens -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css', v='3') }}">
 </head>
 <body>
     <div class="app-container">
@@ -372,13 +372,57 @@
 
         <!-- Mode 3: Benchmarks & Scaling Results -->
         <section class="benchmarks-layout" id="view-benchmarks" style="display:none;">
-            <div class="tactile-unit">
+            <div class="bench-toolbar">
+                <div class="tactile-tabs bench-view-tabs">
+                    <button class="tactile-tab active" data-view="both" onclick="setBenchmarkView('both')">📊 Both</button>
+                    <button class="tactile-tab" data-view="graphs" onclick="setBenchmarkView('graphs')">📈 Graphs</button>
+                    <button class="tactile-tab" data-view="tables" onclick="setBenchmarkView('tables')">📋 Tables</button>
+                </div>
+                <span class="badge badge-acc">Zero-dependency SVG charts · 3 seeds</span>
+            </div>
+
+            <div id="benchmarks-charts-panel" class="charts-grid">
+                <div class="tactile-unit">
+                    <div class="unit-bezel">
+                        <div class="panel-header">
+                            <h2>3-Seed v2 Benchmark Matrix</h2>
+                            <select id="v2-chart-task" class="theme-dropdown filter-select" onchange="renderV2Chart()">
+                                <option value="ALL">All Tasks</option>
+                                <option value="fashion_multiclass">Fashion-MNIST (10-Cls)</option>
+                                <option value="mnist_multiclass">MNIST (10-Cls)</option>
+                                <option value="mnist_binary">Binary MNIST (0 vs 1)</option>
+                            </select>
+                        </div>
+                        <div class="recessed-well">
+                            <svg id="v2-chart-svg" class="chart-svg" viewBox="0 0 760 300" role="img" aria-label="3-seed benchmark accuracy by task and model"></svg>
+                            <div id="v2-chart-legend" class="chart-legend"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="tactile-unit">
+                    <div class="unit-bezel">
+                        <div class="panel-header">
+                            <h2>3-Seed Controlled One-Factor Scaling Sweep</h2>
+                            <span class="badge badge-acc">Factors S / E</span>
+                        </div>
+                        <div class="recessed-well">
+                            <svg id="scaling-chart-svg" class="chart-svg" viewBox="0 0 760 300" role="img" aria-label="One-factor scaling sweep accuracy curves"></svg>
+                            <div id="scaling-chart-legend" class="chart-legend"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tactile-unit" id="v2-table-unit">
                 <div class="unit-bezel">
                     <div class="panel-header">
-                        <h2>3-Seed v2 Benchmark Matrix (CI Run 49575598980)</h2>
-                        <span class="badge badge-acc">Seeds: 42, 123, 2027</span>
+                        <h2>3-Seed v2 Benchmark Table (CI Run 49575598980)</h2>
+                        <div class="filter-bar">
+                            <span class="badge badge-acc">Seeds: 42, 123, 2027</span>
+                            <button class="calc-btn calc-btn-secondary toggle-table-btn" onclick="toggleBenchmarkTable('v2')">Hide Table</button>
+                        </div>
                     </div>
-                    <div class="recessed-well table-container">
+                    <div id="v2-table-wrap" class="recessed-well table-container">
                         <table class="hardware-table">
                             <thead>
                                 <tr>
@@ -398,24 +442,25 @@
                 </div>
             </div>
 
-            <div class="tactile-unit">
+            <div class="tactile-unit" id="scaling-table-unit">
                 <div class="unit-bezel">
                     <div class="panel-header">
-                        <h2>Controlled One-Factor Scaling Sweep (CI Runs 49726929886 &amp; 49800486992)</h2>
+                        <h2>Controlled One-Factor Scaling Table (CI Runs 49726929886 &amp; 49800486992)</h2>
                         <div class="filter-bar">
-                            <select id="scaling-factor-filter" class="theme-dropdown filter-select" onchange="renderScalingTable()">
+                            <button class="calc-btn calc-btn-secondary toggle-table-btn" onclick="toggleBenchmarkTable('scaling')">Hide Table</button>
+                            <select id="scaling-factor-filter" class="theme-dropdown filter-select" onchange="renderScalingTable(); renderScalingChart();">
                                 <option value="ALL">All Factors (S &amp; E)</option>
                                 <option value="S">Factor S (Samples &amp; Steps)</option>
                                 <option value="E">Factor E (Epochs)</option>
                             </select>
-                            <select id="scaling-dataset-filter" class="theme-dropdown filter-select" onchange="renderScalingTable()">
+                            <select id="scaling-dataset-filter" class="theme-dropdown filter-select" onchange="renderScalingTable(); renderScalingChart();">
                                 <option value="ALL">All Datasets</option>
                                 <option value="fashion_multiclass">Fashion-MNIST (10-Cls)</option>
                                 <option value="mnist_multiclass">MNIST (10-Cls)</option>
                             </select>
                         </div>
                     </div>
-                    <div class="recessed-well table-container">
+                    <div id="scaling-table-wrap" class="recessed-well table-container">
                         <table class="hardware-table">
                             <thead>
                                 <tr>
@@ -440,6 +485,6 @@
         </section>
     </div>
 
-    <script src="{{ url_for('static', filename='script.js') }}"></script>
+    <script src="{{ url_for('static', filename='script.js', v='3') }}"></script>
 </body>
 </html>

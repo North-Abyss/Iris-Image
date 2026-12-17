@@ -586,6 +586,8 @@ function renderBenchmarks() {
         v2Body.appendChild(tr);
     });
     renderScalingTable();
+    renderV2Chart();
+    renderScalingChart();
 }
 
 function renderScalingTable() {
@@ -616,6 +618,220 @@ function renderScalingTable() {
         `;
         tbody.appendChild(tr);
     });
+}
+
+const BENCH_COLORS = {
+    'Qutrit VQC': '#8B7CFF',
+    'Qubit VQC': '#1FC8A6',
+    'Logistic Regression': '#FFB454',
+    'Classical MLP': '#FF6B8A',
+    'SVM': '#5AA9E6',
+    'Random Forest': '#9BE15D',
+    'XGBoost': '#E85D75'
+};
+
+function benchModelColor(model) {
+    for (const [key, color] of Object.entries(BENCH_COLORS)) {
+        if (model.includes(key)) return color;
+    }
+    return '#9AA3B2';
+}
+
+function svgNode(tag, attrs, text) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.entries(attrs || {}).forEach(([key, value]) => node.setAttribute(key, value));
+    if (text !== undefined) node.textContent = String(text);
+    return node;
+}
+
+function benchAxes(svg, left, top, plotW, plotH) {
+    for (const tick of [0, 25, 50, 75, 100]) {
+        const y = top + plotH - (tick / 100) * plotH;
+        svg.appendChild(svgNode('line', {
+            x1: left, y1: y, x2: left + plotW, y2: y,
+            stroke: 'rgba(148,163,184,0.28)', 'stroke-width': 1
+        }));
+        svg.appendChild(svgNode('text', {
+            x: left - 8, y: y + 4, fill: '#9AA3B2', 'font-size': 10, 'text-anchor': 'end'
+        }, `${tick}%`));
+    }
+    svg.appendChild(svgNode('line', {
+        x1: left, y1: top, x2: left, y2: top + plotH,
+        stroke: 'rgba(148,163,184,0.55)', 'stroke-width': 1
+    }));
+}
+
+function benchLegend(legend, models, note) {
+    legend.replaceChildren();
+    models.forEach(model => {
+        const item = document.createElement('span');
+        item.className = 'legend-item';
+        const swatch = document.createElement('span');
+        swatch.className = 'legend-swatch';
+        swatch.style.background = benchModelColor(model);
+        const label = document.createElement('span');
+        label.textContent = model;
+        item.append(swatch, label);
+        legend.appendChild(item);
+    });
+    if (note) {
+        const noteEl = document.createElement('span');
+        noteEl.className = 'legend-item';
+        noteEl.textContent = note;
+        legend.appendChild(noteEl);
+    }
+}
+
+function renderV2Chart() {
+    const svg = document.getElementById('v2-chart-svg');
+    const legend = document.getElementById('v2-chart-legend');
+    if (!svg || !legend || !benchmarksCache) return;
+    svg.replaceChildren();
+
+    const taskFilter = document.getElementById('v2-chart-task').value;
+    let rows = (benchmarksCache.v2_summary || []).slice();
+    if (taskFilter !== 'ALL') rows = rows.filter(r => r.task === taskFilter);
+
+    const preferredTasks = ['mnist_binary', 'mnist_multiclass', 'fashion_multiclass'];
+    const tasks = [...new Set(rows.map(r => r.task))].sort((a, b) =>
+        preferredTasks.indexOf(a) - preferredTasks.indexOf(b));
+    const models = [...new Set(rows.map(r => r.model))].sort();
+    benchLegend(legend, models);
+    if (!rows.length || !tasks.length) {
+        svg.appendChild(svgNode('text', { x: 380, y: 150, fill: '#9AA3B2', 'font-size': 12, 'text-anchor': 'middle' }, 'No benchmark rows'));
+        return;
+    }
+
+    const left = 48, top = 18, plotW = 690, plotH = 222, bottom = 60;
+    benchAxes(svg, left, top, plotW, plotH);
+    const bandW = plotW / tasks.length;
+    const barW = Math.max(4, Math.min(18, (bandW - 24) / Math.max(1, models.length)));
+    const shortTask = {
+        mnist_binary: 'Binary MNIST',
+        mnist_multiclass: 'MNIST 10-Cls',
+        fashion_multiclass: 'Fashion 10-Cls'
+    };
+
+    tasks.forEach((task, ti) => {
+        models.forEach((model, mi) => {
+            const row = rows.find(r => r.task === task && r.model === model);
+            if (!row) return;
+            const height = Math.max(0, Math.min(100, row.acc_mean)) / 100 * plotH;
+            const x = left + ti * bandW + bandW / 2 - (models.length * barW) / 2 + mi * barW;
+            const y = top + plotH - height;
+            const rect = svgNode('rect', {
+                x: x, y: y, width: barW, height: height, rx: 2,
+                fill: benchModelColor(model), opacity: 0.9
+            });
+            rect.appendChild(svgNode('title', {},
+                `${task} · ${model}: ${row.acc_mean.toFixed(2)} ± ${row.acc_std.toFixed(2)}% (${row.params} params)`));
+            svg.appendChild(rect);
+            if (barW >= 12) {
+                svg.appendChild(svgNode('text', {
+                    x: x + barW / 2, y: y - 3, fill: '#E2E8F0', 'font-size': 8, 'text-anchor': 'middle'
+                }, row.acc_mean.toFixed(0)));
+            }
+        });
+        svg.appendChild(svgNode('text', {
+            x: left + ti * bandW + bandW / 2, y: top + plotH + 18,
+            fill: '#CBD5E1', 'font-size': 10, 'text-anchor': 'middle'
+        }, shortTask[task] || task));
+    });
+    svg.appendChild(svgNode('text', {
+        x: left + plotW / 2, y: top + plotH + bottom - 8,
+        fill: '#9AA3B2', 'font-size': 9, 'text-anchor': 'middle'
+    }, 'Mean test accuracy ± std (3 seeds, CI Run 49726929886)'));
+}
+
+function renderScalingChart() {
+    const svg = document.getElementById('scaling-chart-svg');
+    const legend = document.getElementById('scaling-chart-legend');
+    if (!svg || !legend || !benchmarksCache) return;
+    svg.replaceChildren();
+
+    const factorSelect = document.getElementById('scaling-factor-filter');
+    const datasetSelect = document.getElementById('scaling-dataset-filter');
+    const factor = factorSelect && factorSelect.value !== 'ALL' ? factorSelect.value : 'S';
+    const dataset = datasetSelect && datasetSelect.value !== 'ALL' ? datasetSelect.value : 'fashion_multiclass';
+    const rows = (benchmarksCache.scaling_groups || []).filter(r =>
+        r.factor === factor && r.dataset === dataset);
+
+    const preferredModels = ['Qutrit VQC', 'Qubit VQC', 'Logistic Regression', 'Classical MLP (64-32)'];
+    const models = preferredModels.filter(m => rows.some(r => r.model === m));
+    benchLegend(legend, models, `Factor ${factor} · ${dataset}`);
+    if (!rows.length || !models.length) {
+        svg.appendChild(svgNode('text', { x: 380, y: 150, fill: '#9AA3B2', 'font-size': 12, 'text-anchor': 'middle' }, 'No scaling rows'));
+        return;
+    }
+
+    const left = 48, top = 18, plotW = 690, plotH = 222;
+    benchAxes(svg, left, top, plotW, plotH);
+    const xValues = [...new Set(rows.map(r => factor === 'S' ? r.n_train : r.epochs))].sort((a, b) => a - b);
+    const xFor = value => left + (xValues.indexOf(value) + 1) * (plotW / (xValues.length + 1));
+
+    models.forEach(model => {
+        const points = rows.filter(r => r.model === model).sort((a, b) =>
+            (factor === 'S' ? a.n_train - b.n_train : a.epochs - b.epochs));
+        if (!points.length) return;
+        const coords = points.map(r => ({
+            x: xFor(factor === 'S' ? r.n_train : r.epochs),
+            y: top + plotH - Math.max(0, Math.min(100, r.acc_mean)) / 100 * plotH,
+            r: r
+        }));
+        svg.appendChild(svgNode('polyline', {
+            points: coords.map(p => `${p.x},${p.y}`).join(' '),
+            fill: 'none', stroke: benchModelColor(model), 'stroke-width': 2
+        }));
+        coords.forEach(p => {
+            if (p.r.acc_std > 0) {
+                const span = p.r.acc_std / 100 * plotH;
+                svg.appendChild(svgNode('line', {
+                    x1: p.x, y1: Math.max(top, p.y - span), x2: p.x, y2: Math.min(top + plotH, p.y + span),
+                    stroke: benchModelColor(model), 'stroke-width': 1, opacity: 0.65
+                }));
+            }
+            const dot = svgNode('circle', { cx: p.x, cy: p.y, r: 4, fill: benchModelColor(model) });
+            dot.appendChild(svgNode('title', {},
+                `${model}: ${p.r.acc_mean.toFixed(2)} ± ${p.r.acc_std.toFixed(2)}% · ${p.r.n_seeds} seed(s) · ${p.r.time_mean}s`));
+            svg.appendChild(dot);
+        });
+    });
+
+    xValues.forEach(value => {
+        svg.appendChild(svgNode('text', {
+            x: xFor(value), y: top + plotH + 18,
+            fill: '#CBD5E1', 'font-size': 10, 'text-anchor': 'middle'
+        }, String(value)));
+    });
+    svg.appendChild(svgNode('text', {
+        x: left + plotW / 2, y: top + plotH + 42,
+        fill: '#9AA3B2', 'font-size': 9, 'text-anchor': 'middle'
+    }, factor === 'S' ? 'Training samples (and optimizer steps)' : 'Epoch budget'));
+}
+
+function setBenchmarkView(view) {
+    document.querySelectorAll('.bench-view-tabs .tactile-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.view === view);
+    });
+    const charts = document.getElementById('benchmarks-charts-panel');
+    const v2 = document.getElementById('v2-table-unit');
+    const scaling = document.getElementById('scaling-table-unit');
+    if (charts) charts.style.display = (view === 'graphs' || view === 'both') ? 'grid' : 'none';
+    if (v2) v2.style.display = (view === 'tables' || view === 'both') ? 'block' : 'none';
+    if (scaling) scaling.style.display = (view === 'tables' || view === 'both') ? 'block' : 'none';
+    if (view !== 'tables') {
+        renderV2Chart();
+        renderScalingChart();
+    }
+}
+
+function toggleBenchmarkTable(section) {
+    const wrap = document.getElementById(`${section}-table-wrap`);
+    if (!wrap) return;
+    const button = wrap.closest('.tactile-unit').querySelector('.toggle-table-btn');
+    const showing = wrap.style.display !== 'none';
+    wrap.style.display = showing ? 'none' : 'block';
+    if (button) button.textContent = showing ? 'Show Table' : 'Hide Table';
 }
 
 // -------------------------------------------------------------------------
