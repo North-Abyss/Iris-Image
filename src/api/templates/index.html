@@ -67,6 +67,7 @@
         <nav class="mode-bar">
             <div class="tactile-tabs mode-tabs">
                 <button class="tactile-tab active" data-mode="studio" onclick="switchAppMode('studio')">🔬 Live Inference Studio</button>
+                <button class="tactile-tab" data-mode="evaluate" onclick="switchAppMode('evaluate')">⚡ Live Test &amp; K-Fold</button>
                 <button class="tactile-tab" data-mode="benchmarks" onclick="switchAppMode('benchmarks')">📊 Benchmarks &amp; Scaling (3-Seed)</button>
             </div>
             <span class="mode-status" id="active-task-summary">Active: Binary MNIST (0 vs 1) · bilinear 4×3 · 72 params</span>
@@ -298,7 +299,78 @@
             </section>
         </main>
 
-        <!-- Mode 2: Benchmarks & Scaling Results -->
+        <!-- Mode 2: Live Test & K-Fold Cross-Validation -->
+        <section class="benchmarks-layout" id="view-evaluate" style="display:none;">
+            <div class="tactile-unit">
+                <div class="unit-bezel">
+                    <div class="panel-header">
+                        <h2>Live Held-Out Batch &amp; Stratified K-Fold Evaluation</h2>
+                        <div class="filter-bar">
+                            <select id="live-eval-samples" class="theme-dropdown filter-select">
+                                <option value="25" selected>25 Stratified Samples (~3s)</option>
+                                <option value="50">50 Stratified Samples (~6s)</option>
+                                <option value="100">100 Stratified Samples (~13s)</option>
+                            </select>
+                            <select id="live-eval-kfolds" class="theme-dropdown filter-select">
+                                <option value="3">3-Fold CV</option>
+                                <option value="5" selected>5-Fold CV</option>
+                                <option value="10">10-Fold CV</option>
+                            </select>
+                            <label class="seed-fold-toggle">
+                                <input type="checkbox" id="live-eval-seeds">
+                                <span>3-Seed Qutrit Folds (42, 123, 2027)</span>
+                            </label>
+                            <button class="calc-btn calc-btn-primary" id="run-live-eval-btn" onclick="runLiveEvaluation()">⚡ RUN LIVE TEST</button>
+                        </div>
+                    </div>
+
+                    <div class="live-eval-grid">
+                        <div class="recessed-well table-container">
+                            <h3 class="sub-panel-title">Held-Out Batch Accuracy &amp; Macro-F1</h3>
+                            <table class="hardware-table">
+                                <thead>
+                                    <tr>
+                                        <th>Model</th>
+                                        <th>Params</th>
+                                        <th>Accuracy</th>
+                                        <th>Macro-F1</th>
+                                        <th>Time</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="live-batch-tbody">
+                                    <tr><td colspan="5">Click "RUN LIVE TEST" to evaluate the active task live.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="recessed-well table-container">
+                            <h3 class="sub-panel-title">Live Stratified K-Fold CV (Classical) &amp; Seed Folds (Qutrit)</h3>
+                            <table class="hardware-table">
+                                <thead>
+                                    <tr>
+                                        <th>Model / Fold</th>
+                                        <th>Folds</th>
+                                        <th>Accuracy (mean ± std)</th>
+                                        <th>Macro-F1</th>
+                                        <th>Time</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="live-kfold-tbody">
+                                    <tr><td colspan="5">K-Fold results will appear here.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="recessed-well cm-panel" style="margin-top: 16px;">
+                        <h3 class="sub-panel-title">Live Qutrit VQC Confusion Matrix (Rows = True, Cols = Predicted)</h3>
+                        <div id="live-cm-container" class="cm-container">Run a live test to view the 2×2 or 10×10 confusion matrix.</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Mode 3: Benchmarks & Scaling Results -->
         <section class="benchmarks-layout" id="view-benchmarks" style="display:none;">
             <div class="tactile-unit">
                 <div class="unit-bezel">

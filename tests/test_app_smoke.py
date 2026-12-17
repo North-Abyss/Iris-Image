@@ -164,6 +164,22 @@ class AppSmoke(unittest.TestCase):
             self.assertEqual(payload["metrics"]["quantum_params"], 242)
             self.assertEqual(len(payload["trit_vector"]), 8)
 
+    def test_evaluate_live_batch_and_kfold(self):
+        checkpoint = ROOT / "models" / "latest" / "qutrit_vqc_weights.pt"
+        if not checkpoint.exists():
+            self.skipTest("models/latest/ checkpoint not present; run ./run.sh first")
+        resp = self.client.post(
+            "/api/evaluate_live",
+            json={"task": "mnist_binary", "n_samples": 12, "k_folds": 3, "include_seed_folds": False},
+        )
+        self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True)[:300])
+        payload = resp.get_json()
+        self.assertEqual(payload.get("status"), "success")
+        self.assertEqual(payload["n_evaluated"], 12)
+        self.assertEqual(len(payload["confusion_matrix"]), 2)
+        self.assertGreaterEqual(len(payload["batch_results"]), 1)
+        self.assertGreaterEqual(len(payload["kfold_results"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

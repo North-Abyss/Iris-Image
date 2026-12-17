@@ -48,14 +48,13 @@ function switchAppMode(mode) {
         btn.classList.toggle('active', btn.dataset.mode === mode);
     });
     const studio = document.getElementById('view-studio');
+    const evaluate = document.getElementById('view-evaluate');
     const bench = document.getElementById('view-benchmarks');
+    studio.style.display = mode === 'studio' ? 'grid' : 'none';
+    evaluate.style.display = mode === 'evaluate' ? 'flex' : 'none';
+    bench.style.display = mode === 'benchmarks' ? 'flex' : 'none';
     if (mode === 'benchmarks') {
-        studio.style.display = 'none';
-        bench.style.display = 'flex';
         fetchBenchmarks();
-    } else {
-        bench.style.display = 'none';
-        studio.style.display = 'grid';
     }
 }
 
@@ -617,4 +616,139 @@ function renderScalingTable() {
         `;
         tbody.appendChild(tr);
     });
+}
+
+// -------------------------------------------------------------------------
+// Live Batch & K-Fold Evaluation
+// -------------------------------------------------------------------------
+
+async function runLiveEvaluation() {
+    const btn = document.getElementById('run-live-eval-btn');
+    const batchBody = document.getElementById('live-batch-tbody');
+    const kfoldBody = document.getElementById('live-kfold-tbody');
+    const cmBox = document.getElementById('live-cm-container');
+
+    const nSamples = parseInt(document.getElementById('live-eval-samples').value, 10);
+    const kFolds = parseInt(document.getElementById('live-eval-kfolds').value, 10);
+    const includeSeeds = document.getElementById('live-eval-seeds').checked;
+
+    btn.disabled = true;
+    btn.textContent = '⏳ Running...';
+    batchBody.innerHTML = '<tr><td colspan="5">Running live Qutrit &amp; classical evaluation...</td></tr>';
+    kfoldBody.innerHTML = '<tr><td colspan="5">Running Stratified K-Fold CV...</td></tr>';
+
+    try {
+        const resp = await fetch('/api/evaluate_live', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                task: activeTask,
+                n_samples: nSamples,
+                k_folds: kFolds,
+                include_seed_folds: includeSeeds
+            })
+        });
+        const data = await resp.json();
+        if (data.status !== 'success') {
+            batchBody.innerHTML = `<tr><td colspan="5">Error: ${data.error || 'Evaluation failed'}</td></tr>`;
+            return;
+        }
+
+        batchBody.innerHTML = '';
+        (data.batch_results || []).forEach(r => {
+            const tr = document.createElement('tr');
+            if (r.model.includes('Qutrit')) tr.className = 'quantum-row';
+            if (r.error) {
+                tr.innerHTML = `<td>${r.model}</td><td colspan="4">${r.error}</td>`;
+            } else {
+                tr.innerHTML = `
+                    <td><strong>${r.model}</strong></td>
+                    <td><span class="key-pill">${r.params.toLocaleString()}</span></td>
+                    <td>${r.accuracy.toFixed(2)}%</td>
+                    <td>${r.macro_f1.toFixed(2)}%</td>
+                    <td>${r.time_sec}s</td>
+                `;
+            }
+            batchBody.appendChild(tr);
+        });
+
+        kfoldBody.innerHTML = '';
+        (data.kfold_results || []).forEach(r => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${r.model}</td>
+                <td>${r.k_folds}-Fold</td>
+                <td>${r.acc_mean.toFixed(2)} ± ${r.acc_std.toFixed(2)}%</td>
+                <td>${r.f1_mean.toFixed(2)} ± ${r.f1_std.toFixed(2)}%</td>
+                <td>${r.time_sec}s</td>
+            `;
+            kfoldBody.appendChild(tr);
+        });
+
+        const qSeeds = data.quantum_seed_folds || [];
+        if (qSeeds.length > 0) {
+            const accs = qSeeds.map(s => s.accuracy);
+            const f1s = qSeeds.map(s => s.macro_f1);
+            const mean = arr => arr.reduce((a, b) => a + b, 0) / arr.length;
+            const std = arr => arr.length > 1
+                ? Math.sqrt(arr.reduce((s, x) => s + (x - mean(arr)) ** 2, 0) / (arr.length - 1))
+                : 0;
+            const tr = document.createElement('tr');
+            tr.className = 'quantum-row';
+            tr.innerHTML = `
+                <td><strong>★ Qutrit VQC (Seeds ${qSeeds.map(s => s.seed).join(',')})</strong></td>
+                <td>${qSeeds.length} Seeds</td>
+                <td>${mean(accs).toFixed(2)} ± ${std(accs).toFixed(2)}%</td>
+                <td>${mean(f1s).toFixed(2)} ± ${std(f1s).toFixed(2)}%</td>
+                <td>${qSeeds.reduce((a, s) => a + s.time_sec, 0).toFixed(1)}s</td>
+            `;
+            kfoldBody.prepend(tr);
+        }
+
+        renderConfusionMatrix(cmBox, data.confusion_matrix, data.class_names);
+    } catch (err) {
+        batchBody.innerHTML = `<tr><td colspan="5">Request error: ${err}</td></tr>`;
+    } finally {
+        btn.disabled = false;
+        btn.textContent = '⚡ RUN LIVE TEST';
+    }
+}
+
+function renderConfusionMatrix(container, cm, classNames) {
+    if (!cm || cm.length === 0) {
+        container.textContent = 'No confusion matrix data.';
+        return;
+    }
+    const maxVal = Math.max(1, ...cm.flat());
+    const table = document.createElement('table');
+    table.className = 'cm-table';
+
+    const thead = document.createElement('thead');
+    const hRow = document.createElement('tr');
+    hRow.innerHTML = '<th>True \\ Pred</th>' + classNames.map(c => `<th>${c.replace('Digit ', '')}</th>`).join('');
+    thead.appendChild(hRow);
+    table.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    cm.forEach((row, rIdx) => {
+        const tr = document.createElement('tr');
+        const labelTd = document.createElement('th');
+        labelTd.textContent = classNames[rIdx] || rIdx;
+        tr.appendChild(labelTd);
+
+        row.forEach((val, cIdx) => {
+            const td = document.createElement('td');
+            const alpha = (val / maxVal) * 0.75;
+            td.style.backgroundColor = rIdx === cIdx
+                ? `rgba(56, 189, 248, ${0.12 + alpha})`
+                : (val > 0 ? `rgba(192, 132, 252, ${0.08 + alpha * 0.6})` : 'transparent');
+            td.textContent = val;
+            tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+
+    container.innerHTML = '';
+    container.appendChild(table);
 }

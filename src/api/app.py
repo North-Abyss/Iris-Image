@@ -25,9 +25,11 @@ import numpy as np
 import torch
 from PIL import Image
 
-from classical.baselines import count_model_parameters
+from classical.baselines import count_model_parameters, get_all_baselines
 from data.loader import _extract_image_features
 from quantum.qutrit_model import QutritClassifier
+from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
+from sklearn.model_selection import StratifiedKFold
 
 _API_DIR = os.path.dirname(os.path.abspath(__file__))
 app = Flask(
@@ -212,6 +214,7 @@ def load_task_pipeline(task: str, target_dir: Optional[str] = None) -> Optional[
             "quantum_model": q_model,
             "classical_baselines": baselines,
             "eval_samples": samples,
+            "eval_data": eval_data,
             "metrics_summary": metrics_summary,
             "feature_mode": eval_data.get("feature_mode", spec["feature_mode"]),
         }
@@ -596,6 +599,169 @@ def get_benchmarks():
     })
 
 
+@app.route("/api/evaluate_live", methods=["POST"])
+def evaluate_live():
+    """Run live held-out batch evaluation + StratifiedKFold cross-validation."""
+    data = request.get_json(silent=True) or {}
+    task = data.get("task", "mnist_binary")
+    n_samples = max(10, min(200, int(data.get("n_samples", 25))))
+    k_folds = max(2, min(10, int(data.get("k_folds", 5))))
+    include_seed_folds = bool(data.get("include_seed_folds", False))
+
+    bundle = _get_bundle(task)
+    if bundle is None:
+        return jsonify({"error": f"Task '{task}' is not loaded."}), 404
+
+    eval_data = bundle.get("eval_data") or {}
+    X_all = eval_data.get("X_test_selected")
+    y_all = eval_data.get("y_test")
+    if X_all is None or y_all is None:
+        return jsonify({"error": f"No held-out eval_data found for '{task}'."}), 404
+
+    X_all = np.asarray(X_all, dtype=np.float32)
+    y_all = np.asarray(y_all, dtype=np.int64)
+    n_eval = min(n_samples, len(y_all))
+
+    # Stratified subset for live evaluation
+    rng = np.random.default_rng(42)
+    classes = np.unique(y_all)
+    chosen_idx = []
+    per_cls = max(1, n_eval // len(classes))
+    for c in classes:
+        idx_c = np.where(y_all == c)[0]
+        take = min(per_cls, len(idx_c))
+        chosen_idx.extend(rng.choice(idx_c, size=take, replace=False).tolist())
+    if len(chosen_idx) < n_eval:
+        remaining = list(set(range(len(y_all))) - set(chosen_idx))
+        need = min(n_eval - len(chosen_idx), len(remaining))
+        chosen_idx.extend(rng.choice(remaining, size=need, replace=False).tolist())
+    chosen_idx = sorted(chosen_idx[:n_eval])
+
+    X_sub = X_all[chosen_idx]
+    y_sub = y_all[chosen_idx]
+    num_classes = bundle["spec"]["num_classes"]
+    class_names = bundle["spec"]["class_names"]
+
+    # 1. Live Qutrit VQC batch evaluation
+    t0 = time.time()
+    X_comp = bundle["preprocessor"].transform(X_sub)
+    with torch.no_grad():
+        q_out = bundle["quantum_model"](torch.tensor(X_comp, dtype=torch.float32)).cpu().numpy()
+    if num_classes == 2:
+        q_preds = (q_out.reshape(-1) >= 0.5).astype(np.int64)
+    else:
+        q_preds = np.argmax(q_out, axis=-1).astype(np.int64)
+    q_time = round(time.time() - t0, 3)
+
+    batch_results = [{
+        "model": "Qutrit VQC (Ours)",
+        "params": int(sum(p.numel() for p in bundle["quantum_model"].parameters())),
+        "accuracy": round(float(accuracy_score(y_sub, q_preds)) * 100, 2),
+        "macro_f1": round(float(f1_score(y_sub, q_preds, average="macro", zero_division=0)) * 100, 2),
+        "time_sec": q_time,
+    }]
+
+    # 2. Live Classical Baselines on identical subset
+    for name, clf in bundle["classical_baselines"].items():
+        try:
+            tc = time.time()
+            c_preds = np.asarray(clf.predict(X_sub), dtype=np.int64)
+            batch_results.append({
+                "model": name,
+                "params": count_model_parameters(clf),
+                "accuracy": round(float(accuracy_score(y_sub, c_preds)) * 100, 2),
+                "macro_f1": round(float(f1_score(y_sub, c_preds, average="macro", zero_division=0)) * 100, 2),
+                "time_sec": round(time.time() - tc, 4),
+            })
+        except Exception as exc:
+            batch_results.append({"model": name, "error": str(exc)})
+
+    cm = confusion_matrix(y_sub, q_preds, labels=list(range(num_classes))).tolist()
+
+    # 3. Live Stratified K-Fold Cross-Validation on classical models
+    kfold_results = []
+    min_class_count = int(min(np.bincount(y_all)))
+    eff_k = min(k_folds, min_class_count)
+    if eff_k >= 2:
+        skf = StratifiedKFold(n_splits=eff_k, shuffle=True, random_state=42)
+        fold_scores = defaultdict(lambda: {"acc": [], "f1": [], "time": 0.0})
+        for tr_idx, te_idx in skf.split(X_all, y_all):
+            X_tr_f, y_tr_f = X_all[tr_idx], y_all[tr_idx]
+            X_te_f, y_te_f = X_all[te_idx], y_all[te_idx]
+            for clf in get_all_baselines(random_state=42):
+                if clf.name == "XGBoost":
+                    continue  # keep k-fold snappy (<1.5s)
+                t_f = time.time()
+                clf.fit(X_tr_f, y_tr_f)
+                preds_f = clf.predict(X_te_f)
+                fold_scores[clf.name]["time"] += time.time() - t_f
+                fold_scores[clf.name]["acc"].append(float(accuracy_score(y_te_f, preds_f)) * 100.0)
+                fold_scores[clf.name]["f1"].append(
+                    float(f1_score(y_te_f, preds_f, average="macro", zero_division=0)) * 100.0
+                )
+        for mname, sc in fold_scores.items():
+            kfold_results.append({
+                "model": mname,
+                "k_folds": eff_k,
+                "acc_mean": round(statistics.mean(sc["acc"]), 2),
+                "acc_std": round(statistics.stdev(sc["acc"]), 2) if len(sc["acc"]) > 1 else 0.0,
+                "f1_mean": round(statistics.mean(sc["f1"]), 2),
+                "f1_std": round(statistics.stdev(sc["f1"]), 2) if len(sc["f1"]) > 1 else 0.0,
+                "time_sec": round(sc["time"], 2),
+            })
+
+    # 4. Optional 3-Seed Quantum Fold Evaluation (seeds 42, 123, 2027)
+    quantum_seed_folds = []
+    if include_seed_folds:
+        for seed in (42, 123, 2027):
+            pattern = os.path.join(
+                REPO_ROOT, "models", "gh_benchmarks_v2_final",
+                f"benchmark-{task}-radix_pack-seed{seed}", "models", "run_*",
+            )
+            cands = sorted(glob.glob(pattern))
+            if not cands:
+                continue
+            cdir = cands[0]
+            w_path = os.path.join(cdir, "qutrit_vqc_weights.pt")
+            p_path = os.path.join(cdir, "preprocessor.pkl")
+            if not (os.path.exists(w_path) and os.path.exists(p_path)):
+                continue
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                s_prep = joblib.load(p_path)
+            s_sd = torch.load(w_path, map_location="cpu", weights_only=True)
+            s_model = QutritClassifier(
+                n_wires=int(s_sd["q_weights"].shape[1]),
+                n_layers=int(s_sd["q_weights"].shape[0]),
+                num_classes=num_classes,
+            )
+            s_model.load_state_dict(s_sd)
+            s_model.eval()
+            t_s = time.time()
+            s_comp = s_prep.transform(X_sub)
+            with torch.no_grad():
+                s_out = s_model(torch.tensor(s_comp, dtype=torch.float32)).cpu().numpy()
+            s_preds = (s_out.reshape(-1) >= 0.5).astype(np.int64) if num_classes == 2 else np.argmax(s_out, axis=-1)
+            quantum_seed_folds.append({
+                "seed": seed,
+                "accuracy": round(float(accuracy_score(y_sub, s_preds)) * 100, 2),
+                "macro_f1": round(float(f1_score(y_sub, s_preds, average="macro", zero_division=0)) * 100, 2),
+                "time_sec": round(time.time() - t_s, 2),
+            })
+
+    return jsonify({
+        "status": "success",
+        "task": task,
+        "n_evaluated": int(n_eval),
+        "num_classes": num_classes,
+        "class_names": class_names,
+        "batch_results": batch_results,
+        "confusion_matrix": cm,
+        "kfold_results": kfold_results,
+        "quantum_seed_folds": quantum_seed_folds,
+    })
+
+
 # Maintain backward compatibility
 @app.route("/predict", methods=["POST"])
 @app.route("/api/predict", methods=["POST"])
@@ -615,4 +781,4 @@ def legacy_predict():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False)
