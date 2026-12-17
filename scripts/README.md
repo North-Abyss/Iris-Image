@@ -13,6 +13,7 @@ scripts/
 │   ├── generate_presentation_graphs.py
 │   ├── prepare_demo_checkpoint.py
 │   ├── train_simple_cluster.py    #   2-qutrit 3x3 patch cluster trainer (>=60% gate)
+│   ├── train_unified_cluster.py   #   5-in-1 unified qutrit pipeline trainer (3 seeds)
 │   └── verify_scaling_tables.py
 └── README.md                   # This manual
 ```

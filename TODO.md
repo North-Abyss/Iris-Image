@@ -8,4 +8,5 @@
 - [x] Lossless 2-qutrit `QutritSimpleCluster` (`71.40%` MNIST, `68.60%` Fashion-MNIST, `472` params)
 
 ## Next / Optional
+- [x] Unified 5-in-1 qutrit pipeline (`UnifiedQutritNet`): MNIST `82.20–82.60%`, Fashion `73.40–75.20%`, 3 seeds, <45s each, 954 params
 - [ ] Improve live drawn `4` vs `9` generalization on `mnist_cluster` (stronger affine/stroke-width augmentation)

@@ -119,6 +119,8 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) to draw digits and run live 
 
 > **Lossless cluster tasks:** `mnist_cluster` / `fashion_cluster` use a 2-qutrit 3×3 patch network (`householder_state_prep` + batched 9×9 SU(3)) with a ≥60% accuracy gate. Generate their local weights with `/home/ksy/.venv/bin/python scripts/dev/train_simple_cluster.py --task mnist_multiclass` (and `fashion_multiclass`); models are git-ignored.
 
+> **Unified pipeline tasks:** `mnist_unified` / `fashion_unified` combine 9 local 3² patch clusters, a 4-qutrit (3⁴=81) coupling cluster, continuous SU(3) re-uploading and cosine-margin separation. Train with `/home/ksy/.venv/bin/python scripts/dev/train_unified_cluster.py --task mnist_multiclass` (and `fashion_multiclass`); 3 seeds, ≥60% gate, <120s/seed.
+
 ---
 
 ## 📂 Repository Structure

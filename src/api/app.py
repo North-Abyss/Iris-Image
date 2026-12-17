@@ -29,6 +29,7 @@ from classical.baselines import count_model_parameters, get_all_baselines
 from data.loader import _extract_image_features
 from quantum.qutrit_model import QutritClassifier
 from quantum.qutrit_simple_cluster import QutritSimpleNet
+from quantum.qutrit_cluster_net import UnifiedQutritNet
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
 from sklearn.model_selection import StratifiedKFold
 
@@ -82,6 +83,20 @@ TASK_SPECS: Dict[str, Dict[str, Any]] = {
         "feature_mode": "cluster_patches",
         "class_names": FASHION_CLASSES,
     },
+    "mnist_unified": {
+        "title": "10-Class MNIST — Unified Qutrit Pipeline",
+        "short_title": "MNIST Unified",
+        "num_classes": 10,
+        "feature_mode": "unified_patches",
+        "class_names": DIGIT_CLASSES,
+    },
+    "fashion_unified": {
+        "title": "10-Class Fashion-MNIST — Unified Qutrit Pipeline",
+        "short_title": "Fashion Unified",
+        "num_classes": 10,
+        "feature_mode": "unified_patches",
+        "class_names": FASHION_CLASSES,
+    },
 }
 
 # Cache of loaded pipelines per task
@@ -111,6 +126,10 @@ def _find_task_model_dir(task: str) -> Optional[str]:
         source_task = "mnist_multiclass" if task == "mnist_cluster" else "fashion_multiclass"
         cluster_dir = os.path.join(REPO_ROOT, "models", f"cluster_{source_task}")
         return cluster_dir if os.path.exists(os.path.join(cluster_dir, "cluster_weights.pt")) else None
+    if task in ("mnist_unified", "fashion_unified"):
+        source_task = "mnist_multiclass" if task == "mnist_unified" else "fashion_multiclass"
+        unified_dir = os.path.join(REPO_ROOT, "models", f"unified_{source_task}")
+        return unified_dir if os.path.exists(os.path.join(unified_dir, "unified_weights.pt")) else None
     for seed in (123, 42, 2027):
         pattern = os.path.join(
             REPO_ROOT,
@@ -210,10 +229,37 @@ def load_task_pipeline(task: str, target_dir: Optional[str] = None) -> Optional[
     if not model_dir:
         return None
     is_cluster = task in ("mnist_cluster", "fashion_cluster")
-    if not is_cluster and not os.path.exists(os.path.join(model_dir, "preprocessor.pkl")):
+    is_unified = task in ("mnist_unified", "fashion_unified")
+    if not (is_cluster or is_unified) and not os.path.exists(os.path.join(model_dir, "preprocessor.pkl")):
         return None
 
     try:
+        if is_unified:
+            state = torch.load(os.path.join(model_dir, "unified_weights.pt"), map_location="cpu", weights_only=True)
+            q_model = UnifiedQutritNet(num_classes=10)
+            q_model.load_state_dict(state)
+            q_model.eval()
+            metrics_path = os.path.join(model_dir, "metrics_summary.json")
+            metrics_summary = {}
+            if os.path.exists(metrics_path):
+                with open(metrics_path, "r") as handle:
+                    payload = json.load(handle)
+                    measures = [p for p in payload if p.get("seed") == 42] or (payload if isinstance(payload, dict) else [])
+                    metrics_summary = {"accuracy": measures[0]["accuracy"] if measures else 0.0}
+            eval_data = {}
+            eval_path = os.path.join(model_dir, "eval_data.pkl")
+            if os.path.exists(eval_path):
+                eval_data = joblib.load(eval_path)
+            bundle = {
+                "task": task, "spec": spec, "model_dir": model_dir,
+                "preprocessor": None, "feature_selector": None, "quantum_model": q_model,
+                "classical_baselines": {}, "eval_samples": _build_eval_samples(task, eval_data, spec),
+                "eval_data": eval_data, "metrics_summary": metrics_summary,
+                "feature_mode": "unified_patches",
+            }
+            TASK_PIPELINES[task] = bundle
+            print(f"✅ [{task}] Unified qutrit pipeline loaded (Params: {sum(p.numel() for p in q_model.parameters())})")
+            return bundle
         if is_cluster:
             state = torch.load(os.path.join(model_dir, "cluster_weights.pt"), map_location="cpu", weights_only=True)
             state = {("head.weight" if k == "head_weight" else "head.bias" if k == "head_bias" else k): v
@@ -411,7 +457,7 @@ def _cluster_predict(arr_28: np.ndarray, task: str) -> Dict[str, Any]:
         "predicted_label": spec["class_names"][pred],
         "predicted_confidence": round(float(probs[pred]) * 100, 2),
         "num_classes": spec["num_classes"],
-        "feature_mode": "cluster_patches",
+        "feature_mode": bundle["feature_mode"],
         "confidence_0": round(float(probs[0]) * 100, 2),
         "confidence_1": round(float(probs[1]) * 100, 2),
         "raw_prob": round(float(probs[pred]), 4),
@@ -419,7 +465,7 @@ def _cluster_predict(arr_28: np.ndarray, task: str) -> Dict[str, Any]:
             {"class_id": i, "label": spec["class_names"][i], "prob": round(float(p) * 100, 2)}
             for i, p in enumerate(probs)
         ],
-        "trit_vector": [int(v) for v in bundle["quantum_model"].patch_tensor(tensor)[0][:8]],
+        "trit_vector": [int(v) for v in bundle["quantum_model"].patch_tensor(tensor)[0].flatten()[:8]],
         "downsampled_grid": [[round(float(v), 3) for v in row] for row in np.array(
             Image.fromarray((np.clip(img, 0, 1) * 255).astype("uint8")).resize((3, 4), Image.Resampling.BILINEAR),
             dtype=np.float32,
@@ -429,7 +475,8 @@ def _cluster_predict(arr_28: np.ndarray, task: str) -> Dict[str, Any]:
             dtype=np.float32,
         ) / 255.0],
         "latency_ms": round((time.time() - started) * 1000, 1),
-        "metrics": {"wires_before": 81, "wires_after": 18, "wire_reduction_pct": 77.8,
+        "metrics": {"wires_before": 81, "wires_after": 8 if bundle["feature_mode"] == "unified_patches" else 18,
+                    "wire_reduction_pct": 90.1 if bundle["feature_mode"] == "unified_patches" else 77.8,
                     "quantum_params": int(sum(p.numel() for p in bundle["quantum_model"].parameters()))},
         "shap_attribution": [[0.0] * 3 for _ in range(4)],
         "classical_comparison": {},
@@ -609,7 +656,7 @@ def predict_image():
             )
             flat = (np.array(img_resized, dtype=np.float32) / 255.0).flatten()
 
-        if bundle["feature_mode"] == "cluster_patches":
+        if bundle["feature_mode"] in ("cluster_patches", "unified_patches"):
             return jsonify(_cluster_predict(arr_28, task))
         return jsonify(_process_pixels_and_predict(flat, task=task))
     except Exception as exc:
@@ -631,7 +678,7 @@ def predict_pixels():
             return jsonify({"error": "Expected array of 12 pixel/feature floats"}), 400
         arr = np.array(pixels, dtype=np.float32)
         bundle = _get_bundle(task)
-        if bundle["feature_mode"] == "cluster_patches":
+        if bundle["feature_mode"] in ("cluster_patches", "unified_patches"):
             if arr.size == 28 * 28:
                 img_28 = np.clip(arr.reshape(28, 28), 0.0, 1.0)
             else:
@@ -656,17 +703,19 @@ def model_info():
     q_model = bundle["quantum_model"]
     spec = bundle["spec"]
     q_params = int(sum(p.numel() for p in q_model.parameters()))
-    if bundle["feature_mode"] == "cluster_patches":
+    if bundle["feature_mode"] in ("cluster_patches", "unified_patches"):
+        unified = bundle["feature_mode"] == "unified_patches"
         q_metrics = bundle["metrics_summary"]
         acc = q_metrics.get("accuracy")
         return jsonify({
             "status": "success", "task": task, "title": spec["title"],
-            "model_name": "Lossless 2-Qutrit Patch Cluster",
-            "framework": "PyTorch batched 9x9 SU(3)",
-            "feature_mode": "cluster_patches", "num_classes": spec["num_classes"],
-            "quantum_wires": 18, "qudit_dimension": 3, "layers": q_model.n_layers,
+            "model_name": "Unified Qutrit Pipeline" if unified else "Lossless 2-Qutrit Patch Cluster",
+            "framework": "PyTorch batched SU(3) + 4-qutrit coupling" if unified else "PyTorch batched 9x9 SU(3)",
+            "feature_mode": bundle["feature_mode"], "num_classes": spec["num_classes"],
+            "quantum_wires": 8 if unified else 18, "qudit_dimension": 3,
+            "layers": q_model.local_cluster.n_layers if unified else q_model.n_layers,
             "trainable_parameters": q_params, "classical_mlp_parameters": 3242,
-            "wire_reduction": "77.8% (81 pixels -> 18 qutrits)",
+            "wire_reduction": "90.1% (81 pixels -> 8 qutrits)" if unified else "77.8% (81 pixels -> 18 qutrits)",
             "parameter_reduction": f"{round((1.0 - q_params / 3242) * 100, 2)}%",
             "test_accuracy": f"{acc * 100:.2f}%" if acc is not None else "N/A",
             "test_f1": "N/A",
