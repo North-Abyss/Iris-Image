@@ -2,10 +2,11 @@
 # ==============================================================================
 # Unified Iris-Image Runner (PT-aligned)
 # Usage:
-#   ./run.sh [--train] [TASK] [ENCODING] [EPOCHS]   Run QML training + graphs
+#   ./run.sh                                        Show this help (no training)
+#   ./run.sh --train [TASK] [ENCODING] [EPOCHS]     Run QML training + graphs
 #   ./run.sh --app                                  Launch Flask web studio
 #   ./run.sh --test [--only <module>]               Run unittest suite
-#   ./run.sh --help                                 Show usage
+#   ./run.sh -h | --h | --help                      Show this help
 # ==============================================================================
 set -e
 
@@ -32,21 +33,25 @@ activate_env() {
     fi
 }
 
-show_help() {
+usage_text() {
     cat <<'EOF'
 Iris-Image Unified Runner
 
 Usage:
-  ./run.sh [TASK] [ENCODING] [EPOCHS]     Train Qutrit/Qubit VQC + generate graphs
-  ./run.sh --train [TASK] [ENC] [EPOCHS]  Same as above
+  ./run.sh                                Show this help (no training)
+  ./run.sh --train [TASK] [ENC] [EPOCHS]  Train Qutrit/Qubit VQC + generate graphs
   ./run.sh --app                          Start interactive Flask Web Studio
   ./run.sh --test [--only <test_module>]  Run unittest suite (tests/)
-  ./run.sh -h | --help                    Show this help message
+  ./run.sh -h | --h | --help              Show this help message
 EOF
+}
+
+show_help() {
+    usage_text
     exit 0
 }
 
-MODE="train"
+MODE="help"
 ONLY_TEST=""
 ARGS=()
 
@@ -55,11 +60,25 @@ while [ $# -gt 0 ]; do
         --app) MODE="app"; shift ;;
         --test) MODE="test"; shift ;;
         --train) MODE="train"; shift ;;
-        --only) ONLY_TEST="$2"; shift 2 ;;
-        -h|--help) show_help ;;
+        --only)
+            if [ -z "${2:-}" ] || [[ "$2" == -* ]]; then
+                echo "Error: --only requires a test module name." >&2
+                exit 2
+            fi
+            ONLY_TEST="$2"; shift 2 ;;
+        -h|--h|--help) show_help ;;
+        -*)
+            echo "Error: unknown option '$1'." >&2
+            usage_text >&2
+            exit 2 ;;
         *) ARGS+=("$1"); shift ;;
     esac
 done
+
+if [ "$MODE" = "help" ]; then
+    usage_text
+    exit 0
+fi
 
 activate_env
 export PYTHONUNBUFFERED=1

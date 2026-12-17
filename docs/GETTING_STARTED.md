@@ -36,7 +36,7 @@ Run the automated runner that initializes the environment, downloads MNIST, trai
 
 ```bash
 chmod +x run.sh
-./run.sh
+./run.sh --train
 ```
 
 ### Method B: Python Direct Execution
@@ -51,7 +51,7 @@ PYTHONPATH=src python3 src/main.py --task fashion_multiclass --feature-mode dct_
 2. **Preprocessing:** Extracts 12-dim 2D-DCT features (10-class) or $4 \times 3$ bilinear pixels (binary) and thresholds into 12-bit sequences.
 3. **Radix Conversion:** Compresses 12 bits into 8 trits ($2^3 \to 3^2$ packing).
 4. **Classical Baselines:** Trains and benchmarks Logistic Regression, SVM (RBF), Random Forest, XGBoost, and a classical 2-layer MLP (`64-32`).
-5. **Quantum Optimization:** Simulates the 8-wire Qutrit VQC (and matched 8-wire Qubit VQC when `--include-qubit` is passed) using PennyLane and PyTorch `CosineAnnealingLR` (`./run.sh` defaults to a quick 5-epoch `mnist_multiclass` smoke run; `v2` benchmarks use 25 epochs).
+5. **Quantum Optimization:** Simulates the 8-wire Qutrit VQC (and matched 8-wire Qubit VQC when `--include-qubit` is passed) using PennyLane and PyTorch `CosineAnnealingLR` (`./run.sh --train` defaults to a quick 5-epoch `mnist_multiclass` smoke run; `v2` benchmarks use 25 epochs).
 6. **Artifact Export:** Saves model checkpoints to `models/` and training curves to `assets/graphs/`.
 
 ---
