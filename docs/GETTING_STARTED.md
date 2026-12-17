@@ -52,7 +52,7 @@ PYTHONPATH=src python3 src/main.py --task fashion_multiclass --feature-mode dct_
 3. **Radix Conversion:** Compresses 12 bits into 8 trits ($2^3 \to 3^2$ packing).
 4. **Classical Baselines:** Trains and benchmarks Logistic Regression, SVM (RBF), Random Forest, XGBoost, and a classical 2-layer MLP (`64-32`).
 5. **Quantum Optimization:** Simulates the 8-wire Qutrit VQC (and matched 8-wire Qubit VQC when `--include-qubit` is passed) using PennyLane and PyTorch `CosineAnnealingLR` (`./run.sh` defaults to a quick 5-epoch `mnist_multiclass` smoke run; `v2` benchmarks use 25 epochs).
-6. **Artifact Export:** Saves model checkpoints to `models/` and training curves to `showcase_graphs/`.
+6. **Artifact Export:** Saves model checkpoints to `models/` and training curves to `assets/graphs/`.
 
 ---
 
@@ -63,8 +63,7 @@ Iris-Image includes a real-time Flask web application allowing users to draw dig
 ### Launching the Dashboard
 
 ```bash
-chmod +x run-app.sh
-./run-app.sh
+./run.sh --app
 ```
 
 Or run via Python:

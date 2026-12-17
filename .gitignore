@@ -60,3 +60,16 @@ TIMELINE.md
 **/PUBLICATION_TIMELINE.md
 *.docx
 .playwright-mcp/
+
+# Local Workspace Scratchpad (PT convention)
+workspace/*
+!workspace/README.md
+!workspace/tmp/
+workspace/tmp/*
+!workspace/tmp/.gitkeep
+!workspace/archive/
+workspace/archive/*
+!workspace/archive/.gitkeep
+!workspace/audit/
+workspace/audit/*
+!workspace/audit/.gitkeep

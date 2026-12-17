@@ -22,5 +22,7 @@
 | `scripts/` | Dev & Utility Scripts | `scripts/dev/` (`verify_scaling_tables.py`, `cross_verify_claims.py`, `train_simple_cluster.py`, graph generators) | Core runtime modules |
 | `docs/` | Technical Documentation | `ARCHITECTURE.md`, `EXPLAINABILITY_AND_BENCHMARKS.md`, `GETTING_STARTED.md`, `SCALING_AND_ABLATION.md` | Raw logs, binary dumps |
 | `config/` | Committed Configs | `scaling_anchor_v2.json` | Secrets, `.env` |
+| `assets/` | Visual Assets | `assets/graphs/` (benchmark charts & training evidence) | Raw datasets |
 | `tmp/` | Local Working Scratch | `Plans/`, `docs/`, `audit/`, `archive/` (kept out of public commits unless explicitly requested) | Production code |
+| `workspace/` | Agent/Dev Scratchpad | Local experiments, archived scripts (`workspace/{tmp,archive,audit}/`) | Tracked production code |
 | `models/` & `outputs/` | Artifacts & Reports | Local checkpoints, `ci_scaling_report/` | Unverified hand-edited numbers |

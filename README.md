@@ -77,18 +77,18 @@ Evaluated on **10-class MNIST & Fashion-MNIST** ($N_{\text{train}}=1{,}000, N_{\
 ## 📈 Showcase Visualizations
 
 <div align="center">
-  <img src="showcase_graphs/accuracy_comparison.png" width="48%" alt="Accuracy Comparison">
-  <img src="showcase_graphs/efficiency_diff_scatter.png" width="48%" alt="Parameter Efficiency">
+  <img src="assets/graphs/accuracy_comparison.png" width="48%" alt="Accuracy Comparison">
+  <img src="assets/graphs/efficiency_diff_scatter.png" width="48%" alt="Parameter Efficiency">
 </div>
 <br>
 <div align="center">
-  <img src="showcase_graphs/training_loss_curve.png" width="48%" alt="Training Loss Convergence">
-  <img src="showcase_graphs/roc_curves.png" width="48%" alt="ROC Curves">
+  <img src="assets/graphs/training_loss_curve.png" width="48%" alt="Training Loss Convergence">
+  <img src="assets/graphs/roc_curves.png" width="48%" alt="ROC Curves">
 </div>
 <br>
 <div align="center">
-  <img src="showcase_graphs/shap_summary.png" width="48%" alt="SHAP Feature Importance">
-  <img src="showcase_graphs/cm_qutrit_vqc.png" width="48%" alt="Qutrit Confusion Matrix">
+  <img src="assets/graphs/shap_summary.png" width="48%" alt="SHAP Feature Importance">
+  <img src="assets/graphs/cm_qutrit_vqc.png" width="48%" alt="Qutrit Confusion Matrix">
 </div>
 
 ---
@@ -111,12 +111,11 @@ chmod +x run.sh
 
 ### 3. Launch the Interactive Web Dashboard
 ```bash
-chmod +x run-app.sh
-./run-app.sh
+./run.sh --app
 ```
 Open [http://127.0.0.1:5000](http://127.0.0.1:5000) to draw digits and run live quantum predictions.
 
-> **Fresh clones:** `models/*` (including `models/latest/` weights and `preprocessor.pkl`) is git-ignored. Run `./run.sh` once to generate local weights before `./run-app.sh`; the dashboard loads its checkpoint from `models/latest/` and will not work without it. `run-app.sh` reads `PYTHON_ENV` from `.env`, then falls back to `.venv` and `../QT/.venv` — no hardcoded private paths.
+> **Fresh clones:** `models/*` (including `models/latest/` weights and `preprocessor.pkl`) is git-ignored. Run `./run.sh` once to generate local weights before `./run.sh --app`; the dashboard loads its checkpoint from `models/latest/` and will not work without it. `run.sh` reads `PYTHON_ENV` from `.env`, then falls back to `.venv` and `../QT/.venv` — no hardcoded private paths.
 
 > **Lossless cluster tasks:** `mnist_cluster` / `fashion_cluster` use a 2-qutrit 3×3 patch network (`householder_state_prep` + batched 9×9 SU(3)) with a ≥60% accuracy gate. Generate their local weights with `/home/ksy/.venv/bin/python scripts/dev/train_simple_cluster.py --task mnist_multiclass` (and `fashion_multiclass`); models are git-ignored.
 
@@ -128,9 +127,11 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) to draw digits and run live 
 ├── LICENSE.md                       # CC BY-NC-SA 4.0
 ├── README.md                        # Project landing page
 ├── requirements.txt                 # Dependencies (PennyLane, PyTorch, Torchvision, SHAP, Flask)
-├── run.sh                           # One-click training pipeline
-├── run-app.sh                       # Interactive web UI launcher
+├── run.sh                           # Unified runner (--train, --app, --test)
+├── git-sync.sh                      # Rebase-aware CI-monitored Git sync
 │
+├── assets/                          # Visual assets & benchmark charts
+│   └── graphs/                      #   Benchmark charts & training evidence
 ├── docs/                            # In-depth technical documentation
 │   ├── README.md                    #   Documentation index
 │   ├── ARCHITECTURE.md              #   Mathematical & quantum circuit formulation
@@ -147,8 +148,10 @@ Open [http://127.0.0.1:5000](http://127.0.0.1:5000) to draw digits and run live 
 │   ├── explainability/              #   Kernel SHAP attribution wrapper
 │   └── api/                         #   Flask REST API & interactive drawing UI
 │
-├── models/                          # Saved model weights & run history
-└── showcase_graphs/                 # Benchmark charts & training evidence
+├── tests/                           # Automated unittest suite
+├── scripts/                         # Dev utilities, verification & training scripts
+├── workspace/                       # Local scratchpad (git-ignored)
+└── models/                          # Saved model weights & run history
 ```
 
 ---
