@@ -77,10 +77,10 @@ def main():
         "qubit_40ep": fashion_b("E", 1000, 40),
     }
     expected = {
-        "gain_samples_pp": 11.60, "gain_epochs_pp": 8.40,
-        "qutrit_500": 41.00, "qutrit_1000": 37.40,
-        "qutrit_15ep": 41.80, "qutrit_25ep": 37.40,
-        "qutrit_max": 44.40, "qubit_max": 54.53,
+        "gain_samples_pp": 11.13, "gain_epochs_pp": 9.53,
+        "qutrit_500": 35.00, "qutrit_1000": 39.60,
+        "qutrit_15ep": 39.00, "qutrit_25ep": 39.60,
+        "qutrit_max": 43.00, "qubit_max": 54.53,
         "qubit_15ep": 53.20, "qubit_40ep": 52.93,
     }
     for key, want in expected.items():
@@ -93,7 +93,7 @@ def main():
 
     texts = {name: path.read_text() for name, path in
              (("docs", DOC), ("README", README), ("paper", PAPER), ("log", LOG))}
-    figures = ["44.40", "54.53", "74.53", "76.60", "11.60", "8.40", "41.00", "37.40", "41.80", "53.20", "52.93"]
+    figures = ["43.00", "54.53", "74.53", "76.60", "11.13", "9.53", "31.87", "39.60", "32.80", "42.33", "53.20", "52.93"]
     for name in ("docs", "README", "paper", "log"):
         body = texts[name]
         # LaTeX escapes decimals as 44.40\%, README/docs as 44.40%.

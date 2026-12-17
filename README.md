@@ -67,9 +67,9 @@ Evaluated on **10-class MNIST & Fashion-MNIST** ($N_{\text{train}}=1{,}000, N_{\
 
 > *Honest finding:* Adding a matched `16 → 10` readout head, `CosineAnnealingLR`, and `1,000` training samples lifted Qutrit VQC from `25.60% → 39.60%` on Fashion-MNIST (`18.00% → 25.40%` on MNIST). However, once the Qubit VQC's $\pi$ symmetry trap was fixed ($\pi/2$), the 2-level Qubit VQC converged faster than the 3-level $SU(3)$ Qutrit VQC under a 25-epoch Adam budget (`53.00% vs. 39.60%`), while Qutrits retain $1.5\times$ fewer wires ($12 \to 8$, a 33.3\% reduction). Classical models remain ahead at `72.9–82.8%`.
 
-> *One-factor sweep (CI Run 49726929886), single seed 42:* Qutrit VQC rose from `32.80%` (`250` samples) to `44.40%` (`2,000`), and from `35.40%` (`5` epochs) to `43.80%` (`40`), but **non-monotonically** (`41.00% → 37.40%` for `500 → 1,000` samples; `41.80% → 37.40%` for `15 → 25` epochs), for net gains of `+11.60 pp` across samples and `+8.40 pp` across epochs.
+> *One-factor sweep (CI Runs 49726929886 & 49800486992, 3 seeds `42, 123, 2027`):* Qutrit VQC mean accuracy rose **monotonically** from `31.87 ± 2.16%` (`250` samples) to `43.00 ± 2.60%` (`2,000`, `+11.13 pp`), and from `32.80 ± 2.27%` (`5` epochs) to `42.33 ± 1.75%` (`40`, `+9.53 pp`), resolving the single-seed (`42`) non-monotonic dips (`41.00% → 37.40%` and `41.80% → 37.40%`).
 > It stayed below the matched Qubit VQC (`54.53%` max) and classical baselines (`74.53%–76.60%`) at **every** tested setting; Qubit VQC plateaued by `15` epochs on Fashion-MNIST (`53.20%` vs `52.93%` at `40`).
-> These results are **consistent with** optimization budget limiting the qutrit circuit but do not establish it; multi-seed runs are needed. Factor S changes samples *and optimizer steps* (fixed `25` epochs, batch `64`).
+> These results are **consistent with** optimization budget limiting the qutrit circuit but do not establish it. Factor S changes samples *and optimizer steps* (fixed `25` epochs, batch `64`).
 > Full tables and the confounded MLP 40-epoch drop note: [docs/SCALING_AND_ABLATION.md §6](docs/SCALING_AND_ABLATION.md).
 
 ---
