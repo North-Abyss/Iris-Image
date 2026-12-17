@@ -394,6 +394,109 @@ body {
 .quick-chip.chip-0 { color: #38bdf8; }
 .quick-chip.chip-1 { color: #c084fc; }
 
+/* Upload Dropzone & Preview Alignment */
+.upload-dropzone {
+    padding: 28px 20px;
+    text-align: center;
+    border: 2px dashed rgba(148, 163, 184, 0.35);
+    border-radius: 12px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.upload-dropzone:hover {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.06);
+}
+
+.upload-icon {
+    font-size: 32px;
+    line-height: 1;
+}
+
+.upload-dropzone h3 {
+    margin: 4px 0 0;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.upload-sub {
+    margin: 0;
+    font-size: 12px;
+    color: var(--theme-text-muted, #94a3b8);
+}
+
+.upload-preview-wrapper {
+    margin-top: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+}
+
+.upload-preview-img {
+    width: 130px;
+    height: 130px;
+    padding: 6px;
+    object-fit: contain;
+    border-radius: 8px;
+}
+
+/* Top Mode Switcher Bar */
+.mode-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+
+.mode-status {
+    font-family: var(--font-mono, monospace);
+    font-size: 12px;
+    color: var(--theme-text-muted, #94a3b8);
+}
+
+/* Multi-class compact probability meters */
+.lcd-meters.multi-class {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 16px;
+}
+
+/* Benchmarks & Scaling Section */
+.benchmarks-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.filter-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.filter-select {
+    background: var(--theme-surface-container, #16171A);
+    border: var(--theme-border-subtle, 1px solid rgba(255,255,255,0.12));
+    padding: 5px 10px;
+    border-radius: 8px;
+}
+
+@media (max-width: 640px) {
+    .lcd-meters.multi-class {
+        grid-template-columns: 1fr;
+    }
+}
+
 /* Auto predict row */
 .auto-predict-row {
     margin-top: 12px;

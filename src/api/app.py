@@ -1,11 +1,14 @@
-import os
-import sys
-import json
 import base64
+import csv
+import glob
 import io
+import json
+import os
+import statistics
+import sys
 import time
-import subprocess
-import threading
+import warnings
+from collections import defaultdict
 from typing import Any, Dict, List, Optional
 
 # Ensure repository root and src directory are in sys.path
@@ -16,22 +19,58 @@ SRC_DIR = os.path.join(REPO_ROOT, "src")
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
-from flask import Flask, render_template, request, jsonify, send_from_directory, send_file
+from flask import Flask, jsonify, render_template, request
 import joblib
 import numpy as np
 import torch
 from PIL import Image
 
-# Import quantum and classical components
 from classical.baselines import count_model_parameters
+from data.loader import _extract_image_features
 from quantum.qutrit_model import QutritClassifier
 
 _API_DIR = os.path.dirname(os.path.abspath(__file__))
-app = Flask(__name__, template_folder=os.path.join(_API_DIR, "templates"),
-            static_folder=os.path.join(_API_DIR, "static"))
-app.config['MAX_CONTENT_LENGTH'] = 32 * 1024 * 1024  # 32MB max upload
+app = Flask(
+    __name__,
+    template_folder=os.path.join(_API_DIR, "templates"),
+    static_folder=os.path.join(_API_DIR, "static"),
+)
+app.config["MAX_CONTENT_LENGTH"] = 32 * 1024 * 1024  # 32MB max upload
 
-# Global state for loaded pipeline
+FASHION_CLASSES = [
+    "T-shirt/top", "Trouser", "Pullover", "Dress", "Coat",
+    "Sandal", "Shirt", "Sneaker", "Bag", "Ankle boot",
+]
+DIGIT_CLASSES = [f"Digit {i}" for i in range(10)]
+
+TASK_SPECS: Dict[str, Dict[str, Any]] = {
+    "mnist_binary": {
+        "title": "Binary MNIST (0 vs 1)",
+        "short_title": "Binary MNIST",
+        "num_classes": 2,
+        "feature_mode": "bilinear",
+        "class_names": ["Digit 0", "Digit 1"],
+    },
+    "mnist_multiclass": {
+        "title": "10-Class MNIST (0–9)",
+        "short_title": "MNIST 10-Cls",
+        "num_classes": 10,
+        "feature_mode": "dct_12",
+        "class_names": DIGIT_CLASSES,
+    },
+    "fashion_multiclass": {
+        "title": "10-Class Fashion-MNIST",
+        "short_title": "Fashion-MNIST",
+        "num_classes": 10,
+        "feature_mode": "dct_12",
+        "class_names": FASHION_CLASSES,
+    },
+}
+
+# Cache of loaded pipelines per task
+TASK_PIPELINES: Dict[str, Dict[str, Any]] = {}
+
+# Legacy globals kept for backward-compatible imports/tests (reflect mnist_binary)
 preprocessor: Any = None
 feature_selector: Any = None
 quantum_model: Any = None
@@ -39,183 +78,341 @@ classical_baselines: Dict[str, Any] = {}
 feature_names: List[str] = [f"pixel_{i}" for i in range(12)]
 eval_samples: List[Dict[str, Any]] = []
 
-def load_pipeline(target_dir: Optional[str] = None):
-    global preprocessor, feature_selector, quantum_model, classical_baselines, eval_samples
+
+def _find_task_model_dir(task: str) -> Optional[str]:
+    """Locate the best local checkpoint directory for a given task."""
+    if task == "mnist_binary":
+        latest = os.path.join(REPO_ROOT, "models", "latest")
+        if os.path.exists(os.path.join(latest, "preprocessor.pkl")):
+            return latest
+        root_models = os.path.join(REPO_ROOT, "models")
+        if os.path.exists(os.path.join(root_models, "preprocessor.pkl")):
+            return root_models
+        return None
+
+    for seed in (123, 42, 2027):
+        pattern = os.path.join(
+            REPO_ROOT,
+            "models",
+            "gh_benchmarks_v2_final",
+            f"benchmark-{task}-radix_pack-seed{seed}",
+            "models",
+            "run_*",
+        )
+        for cand in sorted(glob.glob(pattern)):
+            if os.path.exists(os.path.join(cand, "qutrit_vqc_weights.pt")):
+                return cand
+    return None
+
+
+def _build_eval_samples(task: str, eval_data: Dict[str, Any], spec: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Select representative held-out test samples for the given task."""
+    X_test = eval_data.get("X_test_selected")
+    y_test = eval_data.get("y_test")
+    if X_test is None or y_test is None:
+        return []
+
+    samples: List[Dict[str, Any]] = []
+    class_names = spec["class_names"]
+    num_classes = spec["num_classes"]
+    per_class_limit = 3 if num_classes == 2 else 1
+    counts = {c: 0 for c in range(num_classes)}
+
+    for i, raw_label in enumerate(y_test):
+        label = int(raw_label)
+        if label not in counts or counts[label] >= per_class_limit:
+            continue
+        counts[label] += 1
+        cname = class_names[label] if label < len(class_names) else f"Class {label}"
+        suffix = f" (Sample {counts[label]})" if per_class_limit > 1 else ""
+        samples.append({
+            "id": f"{task}_{label}_{counts[label]}",
+            "label": label,
+            "class_name": cname,
+            "name": f"{cname}{suffix}",
+            "pixels": [round(float(v), 4) for v in X_test[i]],
+        })
+        if all(v >= per_class_limit for v in counts.values()):
+            break
+    return samples
+
+
+def load_task_pipeline(task: str, target_dir: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Load and cache the Qutrit VQC, Preprocessor, baselines, and samples for a task."""
+    if task in TASK_PIPELINES and target_dir is None:
+        return TASK_PIPELINES[task]
+
+    spec = TASK_SPECS.get(task)
+    if spec is None:
+        return None
+
+    model_dir = target_dir or _find_task_model_dir(task)
+    if not model_dir or not os.path.exists(os.path.join(model_dir, "preprocessor.pkl")):
+        return None
+
     try:
-        model_dir = target_dir or os.path.join(REPO_ROOT, "models", "latest")
-        if not os.path.exists(os.path.join(model_dir, "preprocessor.pkl")):
-            model_dir = os.path.join(REPO_ROOT, "models")
-            
-        if not os.path.exists(os.path.join(model_dir, "preprocessor.pkl")):
-            print(f"⚠️ Model directory ({model_dir}) missing preprocessor.pkl.")
-            return
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            prep = joblib.load(os.path.join(model_dir, "preprocessor.pkl"))
+            fs_path = os.path.join(model_dir, "feature_selector.pkl")
+            fs = joblib.load(fs_path) if os.path.exists(fs_path) else None
 
-        preprocessor = joblib.load(os.path.join(model_dir, 'preprocessor.pkl'))
-        fs_path = os.path.join(model_dir, 'feature_selector.pkl')
-        feature_selector = joblib.load(fs_path) if os.path.exists(fs_path) else None
+            eval_path = os.path.join(model_dir, "eval_data.pkl")
+            eval_data = joblib.load(eval_path) if os.path.exists(eval_path) else {}
 
-        # Load Qutrit VQC weights
-        weights_path = os.path.join(model_dir, 'qutrit_vqc_weights.pt')
-        if os.path.exists(weights_path):
-            state_dict = torch.load(weights_path, map_location='cpu', weights_only=True)
-            n_layers = state_dict['q_weights'].shape[0]
-            n_wires = state_dict['q_weights'].shape[1]
-            eval_path = os.path.join(model_dir, 'eval_data.pkl')
-            num_classes = 2
-            if os.path.exists(eval_path):
-                num_classes = int(joblib.load(eval_path).get('num_classes', 2))
-            model = QutritClassifier(n_wires=n_wires, n_layers=n_layers, num_classes=num_classes)
-            model.load_state_dict(state_dict)
-            model.eval()
-            quantum_model = model
-            print(f"✅ Qutrit VQC loaded (Wires: {n_wires}, Layers: {n_layers}, Classes: {num_classes}, Params: {n_layers * n_wires * 3})")
+        weights_path = os.path.join(model_dir, "qutrit_vqc_weights.pt")
+        if not os.path.exists(weights_path):
+            return None
 
-        # Load classical baselines
+        state_dict = torch.load(weights_path, map_location="cpu", weights_only=True)
+        n_layers = int(state_dict["q_weights"].shape[0])
+        n_wires = int(state_dict["q_weights"].shape[1])
+        num_classes = int(eval_data.get("num_classes", spec["num_classes"]))
+        q_model = QutritClassifier(n_wires=n_wires, n_layers=n_layers, num_classes=num_classes)
+        q_model.load_state_dict(state_dict)
+        q_model.eval()
+
         baseline_files = {
             "Logistic Regression": "logistic_regression_baseline.pkl",
             "SVM (RBF)": "svm_rbf_baseline.pkl",
             "Random Forest": "random_forest_baseline.pkl",
             "XGBoost": "xgboost_baseline.pkl",
-            "Classical MLP": "classical_mlp_64-32_baseline.pkl"
+            "Classical MLP": "classical_mlp_64-32_baseline.pkl",
         }
         legacy_files = {
             "SVM (RBF)": "svm_(rbf)_baseline.pkl",
-            "Classical MLP": "mlp_(neural_network)_baseline.pkl"
+            "Classical MLP": "mlp_(neural_network)_baseline.pkl",
         }
-        for name, fname in baseline_files.items():
-            fpath = os.path.join(model_dir, fname)
-            if not os.path.exists(fpath) and name in legacy_files:
-                fpath = os.path.join(model_dir, legacy_files[name])
-            if os.path.exists(fpath):
-                try:
-                    classical_baselines[name] = joblib.load(fpath)
-                except Exception as e:
-                    print(f"⚠️ Could not load baseline {name}: {e}")
+        baselines: Dict[str, Any] = {}
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for name, fname in baseline_files.items():
+                fpath = os.path.join(model_dir, fname)
+                if not os.path.exists(fpath) and name in legacy_files:
+                    fpath = os.path.join(model_dir, legacy_files[name])
+                if os.path.exists(fpath):
+                    try:
+                        baselines[name] = joblib.load(fpath)
+                    except Exception as exc:
+                        print(f"⚠️ Could not load baseline {name} for {task}: {exc}")
 
-        # Load authentic MNIST test samples for quick testing
-        eval_path = os.path.join(model_dir, 'eval_data.pkl')
-        if os.path.exists(eval_path):
-            try:
-                eval_data = joblib.load(eval_path)
-                X_test = eval_data.get('X_test_selected')
-                y_test = eval_data.get('y_test')
-                if X_test is not None and y_test is not None:
-                    eval_samples = []
-                    # Pick 3 zeros and 3 ones
-                    z_count, o_count = 0, 0
-                    for i, label in enumerate(y_test):
-                        if label == 0 and z_count < 3:
-                            eval_samples.append({
-                                "id": f"sample_0_{z_count+1}",
-                                "label": 0,
-                                "name": f"Digit 0 (Sample {z_count+1})",
-                                "pixels": [round(float(v), 3) for v in X_test[i]]
-                            })
-                            z_count += 1
-                        elif label == 1 and o_count < 3:
-                            eval_samples.append({
-                                "id": f"sample_1_{o_count+1}",
-                                "label": 1,
-                                "name": f"Digit 1 (Sample {o_count+1})",
-                                "pixels": [round(float(v), 3) for v in X_test[i]]
-                            })
-                            o_count += 1
-                        if z_count >= 3 and o_count >= 3:
-                            break
-            except Exception as e:
-                print(f"⚠️ Could not load eval samples: {e}")
+        metrics_path = os.path.join(model_dir, "metrics_summary.json")
+        metrics_summary = {}
+        if os.path.exists(metrics_path):
+            with open(metrics_path, "r") as handle:
+                metrics_summary = json.load(handle)
 
-        print(f"✅ Pipeline successfully loaded from {model_dir}.")
-    except Exception as e:
-        print(f"⚠️ Failed to load models: {e}")
+        samples = _build_eval_samples(task, eval_data, spec)
+        bundle = {
+            "task": task,
+            "spec": spec,
+            "model_dir": model_dir,
+            "preprocessor": prep,
+            "feature_selector": fs,
+            "quantum_model": q_model,
+            "classical_baselines": baselines,
+            "eval_samples": samples,
+            "metrics_summary": metrics_summary,
+            "feature_mode": eval_data.get("feature_mode", spec["feature_mode"]),
+        }
+        TASK_PIPELINES[task] = bundle
+        print(
+            f"✅ [{task}] Qutrit VQC loaded (Wires: {n_wires}, Layers: {n_layers}, "
+            f"Classes: {num_classes}, Params: {sum(p.numel() for p in q_model.parameters())})"
+        )
+        return bundle
+    except Exception as exc:
+        print(f"⚠️ Failed to load pipeline for {task}: {exc}")
+        return None
+
+
+def load_pipeline(target_dir: Optional[str] = None):
+    """Load default binary pipeline into legacy globals plus discover all local tasks."""
+    global preprocessor, feature_selector, quantum_model, classical_baselines, eval_samples
+    default_bundle = load_task_pipeline("mnist_binary", target_dir=target_dir)
+    if default_bundle:
+        preprocessor = default_bundle["preprocessor"]
+        feature_selector = default_bundle["feature_selector"]
+        quantum_model = default_bundle["quantum_model"]
+        classical_baselines = default_bundle["classical_baselines"]
+        eval_samples = default_bundle["eval_samples"]
+        print(f"✅ Pipeline successfully loaded from {default_bundle['model_dir']}.")
+
+    # Eagerly discover multi-class tasks if present
+    for task_name in ("mnist_multiclass", "fashion_multiclass"):
+        load_task_pipeline(task_name)
+
 
 load_pipeline()
 
-@app.route('/', methods=['GET'])
-def index():
-    return render_template('index.html')
 
-@app.route('/api/samples', methods=['GET'])
+def _get_bundle(task: Optional[str]) -> Optional[Dict[str, Any]]:
+    chosen = task or "mnist_binary"
+    return load_task_pipeline(chosen)
+
+
+@app.route("/", methods=["GET"])
+def index():
+    return render_template("index.html")
+
+
+@app.route("/api/tasks", methods=["GET"])
+def get_tasks():
+    tasks = []
+    for task_id, spec in TASK_SPECS.items():
+        bundle = load_task_pipeline(task_id)
+        loaded = bundle is not None
+        q_params = (
+            int(sum(p.numel() for p in bundle["quantum_model"].parameters()))
+            if loaded
+            else (72 if spec["num_classes"] == 2 else 242)
+        )
+        q_acc = None
+        if loaded and bundle["metrics_summary"].get("qutrit_vqc"):
+            q_acc = round(float(bundle["metrics_summary"]["qutrit_vqc"].get("Accuracy", 0.0)) * 100, 2)
+        tasks.append({
+            "id": task_id,
+            "title": spec["title"],
+            "short_title": spec["short_title"],
+            "num_classes": spec["num_classes"],
+            "feature_mode": bundle["feature_mode"] if loaded else spec["feature_mode"],
+            "class_names": spec["class_names"],
+            "quantum_params": q_params,
+            "loaded": loaded,
+            "sample_count": len(bundle["eval_samples"]) if loaded else 0,
+            "checkpoint_accuracy_pct": q_acc,
+        })
+    return jsonify({"status": "success", "tasks": tasks})
+
+
+@app.route("/api/samples", methods=["GET"])
 def get_samples():
+    task = request.args.get("task", "mnist_binary")
+    bundle = _get_bundle(task)
+    if bundle is None:
+        return jsonify({"status": "success", "task": task, "samples": []})
     return jsonify({
         "status": "success",
-        "samples": eval_samples
+        "task": task,
+        "feature_mode": bundle["feature_mode"],
+        "samples": bundle["eval_samples"],
     })
 
-def _process_pixels_and_predict(flat_pixels: np.ndarray) -> Dict[str, Any]:
-    """Helper that runs the complete 4-stage pipeline and inference."""
+
+def _process_pixels_and_predict(flat_pixels: np.ndarray, task: str = "mnist_binary") -> Dict[str, Any]:
+    """Run the 4-stage pipeline, classical comparison, and perturbation attribution."""
+    bundle = _get_bundle(task)
+    if bundle is None:
+        raise RuntimeError(f"Task '{task}' is not loaded.")
+
+    prep = bundle["preprocessor"]
+    q_model = bundle["quantum_model"]
+    baselines = bundle["classical_baselines"]
+    spec = bundle["spec"]
+    feature_mode = bundle["feature_mode"]
+    num_classes = getattr(q_model, "num_classes", spec["num_classes"])
+    class_names = spec["class_names"]
+
     start_time = time.time()
-    
-    # Ensure shape (1, 12)
-    X_raw = np.clip(flat_pixels.reshape(1, 12), 0.0, 1.0)
-    
-    # Stage 2: 4x3 downsampled representation
+
+    X_raw = flat_pixels.reshape(1, 12).astype(np.float32)
+    if feature_mode != "dct_12":
+        X_raw = np.clip(X_raw, 0.0, 1.0)
+
     downsampled_grid = [[round(float(v), 3) for v in row] for row in X_raw.reshape(4, 3)]
-    
-    # Stage 3: Adaptive Binarization
-    X_imp = preprocessor.imputer.transform(X_raw)
-    X_scl = preprocessor.scaler.transform(X_imp)
-    X_bin = (X_scl > preprocessor.thresholds).astype(int)[0]
+
+    X_imp = prep.imputer.transform(X_raw)
+    X_scl = prep.scaler.transform(X_imp)
+    X_bin = (X_scl > prep.thresholds).astype(int)[0]
     binarized_grid = X_bin.reshape(4, 3).tolist()
-    
-    # Stage 4: Lossless 2³ → 3² Radix Compression (12 bits -> 8 trits)
-    X_comp = preprocessor.transform(X_raw)[0]
+
+    X_comp = prep.transform(X_raw)[0]
     trit_vector = [int(t) for t in X_comp]
-    
-    # Stage 5: Qutrit VQC Prediction
+
     with torch.no_grad():
         x_tensor = torch.tensor(X_comp.reshape(1, -1), dtype=torch.float32)
-        q_out = quantum_model(x_tensor).cpu().numpy()
+        q_out = q_model(x_tensor).cpu().numpy()
 
-    if getattr(quantum_model, "num_classes", 2) == 2:
+    if num_classes == 2:
         q_prob = float(q_out.reshape(-1)[0])
         pred_class = 1 if q_prob >= 0.5 else 0
         conf_1 = q_prob
         conf_0 = 1.0 - q_prob
+        probs_vec = [conf_0, conf_1]
+        pred_prob = conf_1 if pred_class == 1 else conf_0
     else:
-        probs = q_out[0]
-        pred_class = int(np.argmax(probs))
-        q_prob = float(probs[pred_class])
-        conf_1 = float(probs[1]) if len(probs) > 1 else q_prob
-        conf_0 = float(probs[0])
+        probs_vec = [float(p) for p in q_out[0]]
+        pred_class = int(np.argmax(probs_vec))
+        pred_prob = float(probs_vec[pred_class])
+        q_prob = pred_prob
+        conf_0 = float(probs_vec[0])
+        conf_1 = float(probs_vec[1]) if len(probs_vec) > 1 else pred_prob
 
-    # Stage 6: Classical Baselines Comparison (no silent Qutrit fallback)
+    class_probs = [
+        {
+            "class_id": idx,
+            "label": class_names[idx] if idx < len(class_names) else f"Class {idx}",
+            "prob": round(float(p) * 100, 2),
+        }
+        for idx, p in enumerate(probs_vec)
+    ]
+
     classical_res = {}
-    for name, model in classical_baselines.items():
+    for name, model in baselines.items():
         try:
             c_p = int(model.predict(X_raw)[0])
-            c_prob = float(model.predict_proba(X_raw)[0, pred_class if getattr(quantum_model, "num_classes", 2) > 2 else 1]) if hasattr(model, 'predict_proba') else (1.0 if c_p == 1 else 0.0)
+            c_label = class_names[c_p] if c_p < len(class_names) else f"Class {c_p}"
+            if hasattr(model, "predict_proba"):
+                proba_row = model.predict_proba(X_raw)[0]
+                c_prob_pred = float(proba_row[c_p]) if c_p < len(proba_row) else 0.0
+                c_prob_1 = float(proba_row[1]) if len(proba_row) > 1 else c_prob_pred
+            else:
+                c_prob_pred = 1.0
+                c_prob_1 = 1.0 if c_p == 1 else 0.0
             classical_res[name] = {
                 "prediction": c_p,
-                "confidence_1": round(c_prob, 4),
-                "confidence_0": round(1.0 - c_prob, 4)
+                "predicted_label": c_label,
+                "confidence": round(c_prob_pred, 4),
+                "confidence_1": round(c_prob_1, 4),
+                "confidence_0": round(1.0 - c_prob_1, 4),
+                "params": count_model_parameters(model),
             }
         except Exception as exc:
             classical_res[name] = {"error": str(exc)}
 
-    # Stage 7: Live Batched Quantum Perturbation Attribution across all 12 features
     perturbed = np.repeat(X_raw, 12, axis=0)
-    baseline_val = preprocessor.imputer.statistics_ if hasattr(preprocessor.imputer, "statistics_") else np.zeros(12)
+    baseline_val = prep.imputer.statistics_ if hasattr(prep.imputer, "statistics_") else np.zeros(12)
     for i in range(12):
         perturbed[i, i] = baseline_val[i]
-    pert_comp = preprocessor.transform(perturbed)
+    pert_comp = prep.transform(perturbed)
     with torch.no_grad():
-        pert_out = quantum_model(torch.tensor(pert_comp, dtype=torch.float32)).cpu().numpy()
-    if getattr(quantum_model, "num_classes", 2) == 2:
+        pert_out = q_model(torch.tensor(pert_comp, dtype=torch.float32)).cpu().numpy()
+    if num_classes == 2:
         diffs = np.abs(q_prob - pert_out.reshape(-1))
     else:
-        diffs = np.abs(q_prob - pert_out[:, pred_class])
+        diffs = np.abs(pred_prob - pert_out[:, pred_class])
     shap_grid = [[round(float(diffs[r * 3 + c]), 4) for c in range(3)] for r in range(4)]
 
-    mlp_params = count_model_parameters(classical_baselines["Classical MLP"]) if "Classical MLP" in classical_baselines else 2945
+    quantum_params = int(sum(p.numel() for p in q_model.parameters()))
+    mlp_params = (
+        classical_res["Classical MLP"].get("params", 2945)
+        if "Classical MLP" in classical_res
+        else (2945 if num_classes == 2 else 3242)
+    )
     elapsed_ms = round((time.time() - start_time) * 1000, 1)
+    pred_label = class_names[pred_class] if pred_class < len(class_names) else f"Class {pred_class}"
 
     return {
         "status": "success",
+        "task": task,
+        "num_classes": num_classes,
+        "feature_mode": feature_mode,
         "prediction": pred_class,
-        "predicted_label": f"Digit {pred_class}",
+        "predicted_label": pred_label,
         "confidence_0": round(conf_0 * 100, 2),
         "confidence_1": round(conf_1 * 100, 2),
+        "predicted_confidence": round(pred_prob * 100, 2),
+        "class_probs": class_probs,
         "raw_prob": round(q_prob, 4),
         "downsampled_grid": downsampled_grid,
         "binarized_grid": binarized_grid,
@@ -225,93 +422,197 @@ def _process_pixels_and_predict(flat_pixels: np.ndarray) -> Dict[str, Any]:
             "wires_before": 12,
             "wires_after": 8,
             "wire_reduction_pct": 33.33,
-            "quantum_params": int(sum(p.numel() for p in quantum_model.parameters())),
+            "quantum_params": quantum_params,
             "classical_mlp_params": mlp_params,
-            "param_reduction_pct": round((1.0 - 72.0 / max(1, mlp_params)) * 100, 2)
+            "param_reduction_pct": round((1.0 - float(quantum_params) / max(1, mlp_params)) * 100, 2),
         },
         "classical_comparison": classical_res,
-        "shap_attribution": shap_grid
+        "shap_attribution": shap_grid,
     }
 
-@app.route('/predict_image', methods=['POST'])
+
+@app.route("/predict_image", methods=["POST"])
 def predict_image():
-    """Receives base64 canvas image data URL or multipart image, resizes to 4x3, and classifies."""
-    if quantum_model is None or preprocessor is None:
-        return jsonify({"error": "Quantum model not ready."}), 503
-        
+    """Receives base64 image data URL, extracts bilinear or dct_12 features, and classifies."""
+    data = request.json or {}
+    task = data.get("task", "mnist_binary")
+    bundle = _get_bundle(task)
+    if bundle is None:
+        return jsonify({"error": f"Quantum model for task '{task}' not ready."}), 503
+
     try:
-        data = request.json or {}
-        image_data = data.get('image')
-        
+        image_data = data.get("image")
         if not image_data:
             return jsonify({"error": "No image data provided"}), 400
-            
-        # Strip data URL header if present (e.g., 'data:image/png;base64,')
-        if ',' in image_data:
-            image_data = image_data.split(',', 1)[1]
-            
+        if "," in image_data:
+            image_data = image_data.split(",", 1)[1]
+
         image_bytes = base64.b64decode(image_data)
-        img = Image.open(io.BytesIO(image_bytes)).convert('L')
-        
-        # Resize to 4x3 (height=4, width=3) using Bilinear interpolation
-        img_resized = img.resize((3, 4), Image.Resampling.BILINEAR)
-        arr = np.array(img_resized, dtype=np.float32) / 255.0
-        
-        return jsonify(_process_pixels_and_predict(arr.flatten()))
-    except Exception as e:
+        img = Image.open(io.BytesIO(image_bytes)).convert("L")
+
+        if bundle["feature_mode"] == "dct_12":
+            img_28 = img.resize((28, 28), Image.Resampling.BILINEAR)
+            arr_28 = np.array(img_28, dtype=np.float32)
+            feats, _ = _extract_image_features(
+                torch.from_numpy(arr_28).unsqueeze(0), feature_mode="dct_12"
+            )
+            flat = feats[0]
+        else:
+            img_resized = img.resize((3, 4), Image.Resampling.BILINEAR)
+            flat = (np.array(img_resized, dtype=np.float32) / 255.0).flatten()
+
+        return jsonify(_process_pixels_and_predict(flat, task=task))
+    except Exception as exc:
         import traceback
-        return jsonify({"error": str(e), "trace": traceback.format_exc()}), 500
+        return jsonify({"error": str(exc), "trace": traceback.format_exc()}), 500
 
-@app.route('/predict_pixels', methods=['POST'])
+
+@app.route("/predict_pixels", methods=["POST"])
 def predict_pixels():
-    """Directly predicts from a 12-element pixel array."""
-    if quantum_model is None or preprocessor is None:
-        return jsonify({"error": "Quantum model not ready."}), 503
-        
-    try:
-        data = request.json or {}
-        pixels = data.get('pixels')
-        if not pixels or len(pixels) != 12:
-            return jsonify({"error": "Expected array of 12 pixel floats"}), 400
-            
-        arr = np.array(pixels, dtype=np.float32)
-        return jsonify(_process_pixels_and_predict(arr))
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    """Directly predicts from a 12-element feature/pixel array."""
+    data = request.json or {}
+    task = data.get("task", "mnist_binary")
+    if _get_bundle(task) is None:
+        return jsonify({"error": f"Quantum model for task '{task}' not ready."}), 503
 
-@app.route('/api/model_info', methods=['GET'])
+    try:
+        pixels = data.get("pixels")
+        if not pixels or len(pixels) != 12:
+            return jsonify({"error": "Expected array of 12 pixel/feature floats"}), 400
+        arr = np.array(pixels, dtype=np.float32)
+        return jsonify(_process_pixels_and_predict(arr, task=task))
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.route("/api/model_info", methods=["GET"])
 def model_info():
+    task = request.args.get("task", "mnist_binary")
+    bundle = _get_bundle(task)
+    if bundle is None:
+        return jsonify({"error": f"Task '{task}' not loaded."}), 404
+
+    q_model = bundle["quantum_model"]
+    spec = bundle["spec"]
+    q_params = int(sum(p.numel() for p in q_model.parameters()))
+    mlp_params = (
+        count_model_parameters(bundle["classical_baselines"]["Classical MLP"])
+        if "Classical MLP" in bundle["classical_baselines"]
+        else (2945 if spec["num_classes"] == 2 else 3242)
+    )
+    q_metrics = bundle["metrics_summary"].get("qutrit_vqc", {})
+    acc = q_metrics.get("Accuracy")
+    f1 = q_metrics.get("F1")
+
     return jsonify({
         "status": "success",
+        "task": task,
+        "title": spec["title"],
         "model_name": "Qutrit Variational Quantum Classifier (VQC)",
         "framework": "PennyLane default.qutrit",
-        "quantum_wires": 8,
+        "feature_mode": bundle["feature_mode"],
+        "num_classes": spec["num_classes"],
+        "quantum_wires": q_model.n_wires,
         "qudit_dimension": 3,
-        "layers": 3,
-        "trainable_parameters": 72,
-        "classical_mlp_parameters": 2977,
+        "layers": q_model.n_layers,
+        "trainable_parameters": q_params,
+        "classical_mlp_parameters": mlp_params,
         "wire_reduction": "33.33% (12 bits -> 8 trits)",
-        "parameter_reduction": "97.58%",
-        "test_accuracy": "98.75%",
-        "test_f1": "98.82%",
-        "roc_auc": "0.9987"
+        "parameter_reduction": f"{round((1.0 - q_params / max(1, mlp_params)) * 100, 2)}%",
+        "test_accuracy": f"{acc * 100:.2f}%" if acc is not None else "N/A",
+        "test_f1": f"{f1 * 100:.2f}%" if f1 is not None else "N/A",
     })
 
+
+@app.route("/api/benchmarks", methods=["GET"])
+def get_benchmarks():
+    """Return 3-seed v2 benchmark summaries and 56-group controlled scaling sweep."""
+    scaling_rows = []
+    csv_path = os.path.join(REPO_ROOT, "outputs", "ci_scaling_report", "scaling_results_merged.csv")
+    if os.path.exists(csv_path):
+        groups = defaultdict(list)
+        with open(csv_path, newline="") as handle:
+            for row in csv.DictReader(handle):
+                key = (
+                    row["factor"],
+                    row["dataset"],
+                    row["model"],
+                    int(row["n_train"]),
+                    int(row["epochs"]),
+                )
+                groups[key].append(row)
+        for (factor, dataset, model, n_train, epochs), cells in sorted(groups.items()):
+            accs = [float(r["Accuracy"]) * 100.0 for r in cells]
+            f1s = [float(r["Macro-F1"]) * 100.0 for r in cells]
+            times = [float(r["TrainTimeSec"]) for r in cells]
+            scaling_rows.append({
+                "factor": factor,
+                "dataset": dataset,
+                "model": model,
+                "n_train": n_train,
+                "epochs": epochs,
+                "n_seeds": len(cells),
+                "acc_mean": round(statistics.mean(accs), 2),
+                "acc_std": round(statistics.stdev(accs), 2) if len(accs) > 1 else 0.0,
+                "f1_mean": round(statistics.mean(f1s), 2),
+                "f1_std": round(statistics.stdev(f1s), 2) if len(f1s) > 1 else 0.0,
+                "time_mean": round(statistics.mean(times), 1),
+            })
+
+    v2_summary = []
+    v2_root = os.path.join(REPO_ROOT, "models", "gh_benchmarks_v2_final")
+    if os.path.isdir(v2_root):
+        by_task_model = defaultdict(list)
+        for path in sorted(glob.glob(os.path.join(v2_root, "benchmark-*-radix_pack-seed*", "models", "run_*", "metrics_summary.json"))):
+            with open(path, "r") as handle:
+                payload = json.load(handle)
+            task_id = payload.get("task", "unknown")
+            if payload.get("qutrit_vqc"):
+                by_task_model[(task_id, "Qutrit VQC (d=3)")].append(payload["qutrit_vqc"])
+            if payload.get("qubit_vqc"):
+                by_task_model[(task_id, "Qubit VQC (d=2)")].append(payload["qubit_vqc"])
+            for cname, cm in (payload.get("classical") or {}).items():
+                by_task_model[(task_id, cname)].append(cm)
+
+        for (task_id, model_name), entries in sorted(by_task_model.items()):
+            accs = [float(e["Accuracy"]) * 100.0 for e in entries]
+            f1s = [float(e.get("F1", e["Accuracy"])) * 100.0 for e in entries]
+            params = [int(e.get("Params", 0)) for e in entries]
+            v2_summary.append({
+                "task": task_id,
+                "model": model_name,
+                "n_seeds": len(entries),
+                "params": round(statistics.mean(params)),
+                "acc_mean": round(statistics.mean(accs), 2),
+                "acc_std": round(statistics.stdev(accs), 2) if len(accs) > 1 else 0.0,
+                "f1_mean": round(statistics.mean(f1s), 2),
+                "f1_std": round(statistics.stdev(f1s), 2) if len(f1s) > 1 else 0.0,
+            })
+
+    return jsonify({
+        "status": "success",
+        "v2_summary": v2_summary,
+        "scaling_groups": scaling_rows,
+    })
+
+
 # Maintain backward compatibility
-@app.route('/predict', methods=['POST'])
-@app.route('/api/predict', methods=['POST'])
+@app.route("/predict", methods=["POST"])
+@app.route("/api/predict", methods=["POST"])
 def legacy_predict():
     """Backward-compatible JSON entry point: accepts 'pixels' or 'features' (12 floats)."""
-    if quantum_model is None or preprocessor is None:
-        return jsonify({"error": "Quantum model not ready."}), 503
     data = request.get_json(silent=True) or {}
-    pixels = data.get('pixels') if data.get('pixels') is not None else data.get('features')
+    task = data.get("task", "mnist_binary")
+    if _get_bundle(task) is None:
+        return jsonify({"error": f"Quantum model for task '{task}' not ready."}), 503
+    pixels = data.get("pixels") if data.get("pixels") is not None else data.get("features")
     if pixels is None or len(pixels) != 12:
         return jsonify({"error": "Expected 12 floats in 'pixels' or 'features', or use /predict_image"}), 400
     try:
-        return jsonify(_process_pixels_and_predict(np.array(pixels, dtype=np.float32)))
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return jsonify(_process_pixels_and_predict(np.array(pixels, dtype=np.float32), task=task))
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
 
-if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000, debug=False)
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000, debug=False)

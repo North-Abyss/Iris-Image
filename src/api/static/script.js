@@ -10,12 +10,23 @@ let autoPredict = true;
 let miniCanvas, miniCtx;
 let sampleData = [];
 let debounceTimer = null;
+let activeTask = 'mnist_binary';
+let tasksCache = {};
+let benchmarksCache = null;
 
-document.addEventListener('DOMContentLoaded', () => {
+const ARCH_LABELS = {
+    'Logistic Regression': 'Linear Softmax / Logit',
+    'Classical MLP': '64-32 Dense',
+    'SVM (RBF)': 'RBF Kernel',
+    'Random Forest': '100 Estimators',
+    'XGBoost': 'Boosted Trees'
+};
+
+document.addEventListener('DOMContentLoaded', async () => {
     initTheme();
     initCanvas();
-    fetchSamples();
-    fetchModelInfo();
+    await fetchTasks();
+    await switchTask(activeTask);
 });
 
 function switchAppTheme(themeName) {
@@ -32,6 +43,54 @@ function initTheme() {
     switchAppTheme(saved);
 }
 
+function switchAppMode(mode) {
+    document.querySelectorAll('.mode-tabs .tactile-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.mode === mode);
+    });
+    const studio = document.getElementById('view-studio');
+    const bench = document.getElementById('view-benchmarks');
+    if (mode === 'benchmarks') {
+        studio.style.display = 'none';
+        bench.style.display = 'flex';
+        fetchBenchmarks();
+    } else {
+        bench.style.display = 'none';
+        studio.style.display = 'grid';
+    }
+}
+
+async function fetchTasks() {
+    try {
+        const response = await fetch('/api/tasks');
+        const data = await response.json();
+        if (data.status === 'success' && Array.isArray(data.tasks)) {
+            const select = document.getElementById('task-select');
+            select.innerHTML = '';
+            tasksCache = {};
+            data.tasks.forEach(t => {
+                tasksCache[t.id] = t;
+                const opt = document.createElement('option');
+                opt.value = t.id;
+                opt.textContent = t.loaded ? t.title : `${t.title} (not loaded)`;
+                opt.disabled = !t.loaded;
+                if (t.id === activeTask) opt.selected = true;
+                select.appendChild(opt);
+            });
+        }
+    } catch (err) {
+        console.error('Failed to fetch tasks:', err);
+    }
+}
+
+async function switchTask(taskId) {
+    activeTask = taskId;
+    const select = document.getElementById('task-select');
+    if (select && select.value !== taskId) select.value = taskId;
+
+    await fetchModelInfo(taskId);
+    await fetchSamples(taskId);
+}
+
 function initCanvas() {
     canvas = document.getElementById('drawing-canvas');
     ctx = canvas.getContext('2d');
@@ -39,16 +98,13 @@ function initCanvas() {
     miniCanvas = document.getElementById('mini-input-canvas');
     miniCtx = miniCanvas.getContext('2d');
 
-    // Fill canvas with black
     clearCanvas();
 
-    // Mouse events
     canvas.addEventListener('mousedown', startDrawing);
     canvas.addEventListener('mousemove', draw);
     canvas.addEventListener('mouseup', stopDrawing);
     canvas.addEventListener('mouseleave', stopDrawing);
 
-    // Touch events for mobile/tablets
     canvas.addEventListener('touchstart', (e) => {
         e.preventDefault();
         const touch = e.touches[0];
@@ -76,7 +132,6 @@ function initCanvas() {
         stopDrawing();
     }, { passive: false });
 
-    // Auto-predict checkbox
     const toggle = document.getElementById('auto-predict-toggle');
     if (toggle) {
         toggle.addEventListener('change', (e) => {
@@ -85,11 +140,17 @@ function initCanvas() {
     }
 }
 
+function updateBrushSize(val) {
+    brushSize = val;
+    document.getElementById('brush-size-val').innerText = `${val}px`;
+}
+
 function startDrawing(e) {
     isDrawing = true;
     const rect = canvas.getBoundingClientRect();
     ctx.beginPath();
     ctx.moveTo(e.clientX - rect.left, e.clientY - rect.top);
+    draw(e);
 }
 
 function draw(e) {
@@ -101,26 +162,20 @@ function draw(e) {
     ctx.strokeStyle = '#ffffff';
     ctx.lineTo(e.clientX - rect.left, e.clientY - rect.top);
     ctx.stroke();
+    updateMiniThumbnail();
 }
 
 function stopDrawing() {
     if (!isDrawing) return;
     isDrawing = false;
     ctx.closePath();
-
     updateMiniThumbnail();
-
     if (autoPredict) {
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(() => {
             predictFromCanvas();
-        }, 150);
+        }, 180);
     }
-}
-
-function updateBrushSize(val) {
-    brushSize = parseInt(val, 10);
-    document.getElementById('brush-size-val').innerText = `${brushSize}px`;
 }
 
 function clearCanvas() {
@@ -130,23 +185,21 @@ function clearCanvas() {
 }
 
 function updateMiniThumbnail() {
-    // Resample the 280x280 canvas onto the 28x28 mini canvas
+    miniCtx.clearRect(0, 0, 28, 28);
     miniCtx.drawImage(canvas, 0, 0, 28, 28);
 }
 
-function switchInputTab(tabId) {
-    document.querySelectorAll('.tactile-tab, .tab-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.getAttribute('data-tab') === tabId);
+function switchInputTab(tabName) {
+    document.querySelectorAll('#view-studio .input-studio .tactile-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tabName);
     });
-    document.querySelectorAll('.tab-pane').forEach(pane => {
-        pane.classList.remove('active');
+    document.querySelectorAll('#view-studio .tab-pane').forEach(pane => {
+        pane.classList.toggle('active', pane.id === `tab-${tabName}`);
     });
-    const activePane = document.getElementById(`tab-${tabId}`);
-    if (activePane) activePane.classList.add('active');
 }
 
 function quickLoadPreset(index) {
-    if (sampleData && sampleData[index]) {
+    if (sampleData && sampleData.length > index) {
         loadSampleIntoCanvas(sampleData[index]);
     }
 }
@@ -163,7 +216,7 @@ async function predictFromCanvas() {
         const response = await fetch('/predict_image', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ image: dataUrl })
+            body: JSON.stringify({ image: dataUrl, task: activeTask })
         });
         const data = await response.json();
         if (data.status === 'success') {
@@ -184,7 +237,7 @@ async function predictFromPixels(pixels) {
         const response = await fetch('/predict_pixels', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ pixels: pixels })
+            body: JSON.stringify({ pixels: pixels, task: activeTask })
         });
         const data = await response.json();
         if (data.status === 'success') {
@@ -199,7 +252,7 @@ async function predictFromPixels(pixels) {
 
 function showPredictingState(isLoading) {
     const chip = document.getElementById('latency-text');
-    if (isLoading) {
+    if (isLoading && chip) {
         chip.innerText = 'Quantum Simulating...';
     }
 }
@@ -209,52 +262,83 @@ function showPredictingState(isLoading) {
 // -------------------------------------------------------------------------
 
 function renderPredictionResults(res) {
-    // 1. Hero Card
     const badge = document.getElementById('predicted-badge');
     const title = document.getElementById('predicted-title');
     const desc = document.getElementById('predicted-desc');
     const latency = document.getElementById('latency-text');
 
     badge.innerText = res.prediction;
-    if (res.prediction === 0) {
-        badge.style.color = '#38bdf8';
-        badge.style.borderColor = '#38bdf8';
-        badge.style.boxShadow = '0 0 25px rgba(56, 189, 248, 0.4)';
-        title.innerText = 'Digit 0 (Loop Contour)';
-        desc.innerText = 'Outer circular boundary activation detected';
-    } else {
-        badge.style.color = '#c084fc';
-        badge.style.borderColor = '#a855f7';
-        badge.style.boxShadow = '0 0 25px rgba(168, 85, 247, 0.4)';
-        title.innerText = 'Digit 1 (Vertical Stroke)';
-        desc.innerText = 'Central vertical stroke geometry detected';
-    }
+    const isZero = res.prediction === 0;
+    badge.style.color = isZero ? '#38bdf8' : '#c084fc';
+    badge.style.borderColor = isZero ? '#38bdf8' : '#a855f7';
+    badge.style.boxShadow = isZero ? '0 0 25px rgba(56, 189, 248, 0.4)' : '0 0 25px rgba(168, 85, 247, 0.4)';
 
+    title.innerText = `${res.predicted_label} (${res.predicted_confidence}%)`;
+    if (res.num_classes === 2) {
+        desc.innerText = isZero
+            ? 'Outer circular boundary activation detected'
+            : 'Central vertical stroke geometry detected';
+    } else {
+        desc.innerText = `10-class ${res.feature_mode.toUpperCase()} readout · ${res.metrics.quantum_params} total params`;
+    }
     latency.innerText = `${res.latency_ms} ms`;
 
-    // Confidence Bars
-    document.getElementById('conf-0-text').innerText = `${res.confidence_0}%`;
-    document.getElementById('conf-0-bar').style.width = `${res.confidence_0}%`;
+    // Dynamic Confidence Bars
+    const meters = document.getElementById('prob-meters-container');
+    meters.innerHTML = '';
+    const probs = res.class_probs || [];
+    const isMulti = probs.length > 2;
+    meters.classList.toggle('multi-class', isMulti);
+    const toShow = isMulti ? [...probs].sort((a, b) => b.prob - a.prob).slice(0, 6) : probs;
 
-    document.getElementById('conf-1-text').innerText = `${res.confidence_1}%`;
-    document.getElementById('conf-1-bar').style.width = `${res.confidence_1}%`;
+    toShow.forEach((item, idx) => {
+        const channel = document.createElement('div');
+        channel.className = 'meter-channel';
+        const barClass = (item.class_id === res.prediction || idx === 1) ? 'fill-digit-1' : 'fill-digit-0';
+        channel.innerHTML = `
+            <div class="meter-label">
+                <span>${item.label}</span>
+                <strong>${item.prob.toFixed(1)}%</strong>
+            </div>
+            <div class="meter-bar-track">
+                <div class="meter-bar-fill ${barClass}" style="width: ${Math.min(100, Math.max(0, item.prob))}%;"></div>
+            </div>
+        `;
+        meters.appendChild(channel);
+    });
 
-    // 2. Stage 2: Downsampled 4x3 Grid
+    // Stage 2: Feature Grid (normalize dynamically for dct_12 or [0,1] bilinear)
+    const stage2Title = document.getElementById('stage2-title');
+    const stage2Dim = document.getElementById('stage2-dim');
+    if (res.feature_mode === 'dct_12') {
+        stage2Title.innerText = '2D-DCT Modes';
+        stage2Dim.innerText = '4 × 3 (12 DCT)';
+    } else {
+        stage2Title.innerText = 'Downsampled';
+        stage2Dim.innerText = '4 × 3 (12 Pixels)';
+    }
+
     const downView = document.getElementById('downsampled-grid-view');
     downView.innerHTML = '';
+    const flatDown = res.downsampled_grid.flat();
+    const minVal = res.feature_mode === 'dct_12' ? Math.min(...flatDown, -1e-6) : 0.0;
+    const maxDown = res.feature_mode === 'dct_12' ? Math.max(...flatDown, 1e-6) : 1.0;
+    const span = Math.max(1e-6, maxDown - minVal);
+
     res.downsampled_grid.forEach(row => {
         row.forEach(val => {
             const cell = document.createElement('div');
             cell.className = 'grid-cell';
-            const lum = Math.round(val * 255);
+            const norm = Math.min(1, Math.max(0, (val - minVal) / span));
+            const lum = Math.round(norm * 255);
             cell.style.backgroundColor = `rgb(${lum}, ${lum}, ${lum})`;
             cell.style.color = lum > 128 ? '#000000' : '#ffffff';
-            cell.innerText = val > 0.05 ? val.toFixed(1) : '';
+            cell.innerText = Math.abs(val) > 0.05 ? val.toFixed(1) : '';
             downView.appendChild(cell);
         });
     });
 
-    // 3. Stage 3: Binarized 4x3 Grid
+    // Stage 3: Binarized 4x3 Grid
     const binView = document.getElementById('binarized-grid-view');
     binView.innerHTML = '';
     res.binarized_grid.forEach(row => {
@@ -268,7 +352,7 @@ function renderPredictionResults(res) {
         });
     });
 
-    // 4. Stage 4: 8-Trit Register
+    // Stage 4: 8-Trit Register
     const tritView = document.getElementById('trit-register-view');
     tritView.innerHTML = '';
     res.trit_vector.forEach((trit, idx) => {
@@ -278,41 +362,50 @@ function renderPredictionResults(res) {
         tritView.appendChild(cell);
     });
 
-    // 5. Comparison Table
-    document.getElementById('q-pred-val').innerText = res.prediction;
-    document.getElementById('q-conf-val').innerText = `${res.confidence_1}%`;
+    // Comparison Table (dynamic rows & exact params)
+    const tbody = document.getElementById('comparison-tbody');
+    tbody.innerHTML = '';
+    const qRow = document.createElement('tr');
+    qRow.className = 'quantum-row';
+    qRow.innerHTML = `
+        <td><strong>★ Qutrit VQC (Ours)</strong></td>
+        <td>3 Layers, 8 Wires${res.num_classes > 2 ? ' + 16→10' : ''}</td>
+        <td><span class="key-pill key-highlight">${res.metrics.quantum_params}</span></td>
+        <td>${res.predicted_label}</td>
+        <td>${res.predicted_confidence}%</td>
+    `;
+    tbody.appendChild(qRow);
 
     const classical = res.classical_comparison || {};
-    if (classical['Classical MLP']) {
-        document.getElementById('mlp-pred-val').innerText = classical['Classical MLP'].prediction;
-        document.getElementById('mlp-conf-val').innerText = `${(classical['Classical MLP'].confidence_1 * 100).toFixed(1)}%`;
-    }
-    if (classical['SVM (RBF)']) {
-        document.getElementById('svm-pred-val').innerText = classical['SVM (RBF)'].prediction;
-        document.getElementById('svm-conf-val').innerText = `${(classical['SVM (RBF)'].confidence_1 * 100).toFixed(1)}%`;
-    }
-    if (classical['Random Forest']) {
-        document.getElementById('rf-pred-val').innerText = classical['Random Forest'].prediction;
-        document.getElementById('rf-conf-val').innerText = `${(classical['Random Forest'].confidence_1 * 100).toFixed(1)}%`;
-    }
-    if (classical['XGBoost']) {
-        document.getElementById('xgb-pred-val').innerText = classical['XGBoost'].prediction;
-        document.getElementById('xgb-conf-val').innerText = `${(classical['XGBoost'].confidence_1 * 100).toFixed(1)}%`;
-    }
+    const order = ['Logistic Regression', 'Classical MLP', 'SVM (RBF)', 'Random Forest', 'XGBoost'];
+    order.forEach(name => {
+        const entry = classical[name];
+        if (!entry || entry.error) return;
+        const conf = res.num_classes === 2 ? entry.confidence_1 : entry.confidence;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${name}</td>
+            <td>${ARCH_LABELS[name] || 'Classical'}</td>
+            <td><span class="key-pill">${(entry.params ?? '-').toLocaleString()}</span></td>
+            <td>${entry.predicted_label || entry.prediction}</td>
+            <td>${(conf * 100).toFixed(1)}%</td>
+        `;
+        tbody.appendChild(tr);
+    });
 
-    // 6. Quantum SHAP Grid
+    // Quantum Perturbation Attribution Grid
     const shapView = document.getElementById('shap-grid-view');
     shapView.innerHTML = '';
     const flatShap = res.shap_attribution.flat();
-    const maxVal = Math.max(...flatShap, 0.01);
+    const maxShap = Math.max(...flatShap, 0.01);
     res.shap_attribution.forEach(row => {
         row.forEach(val => {
             const cell = document.createElement('div');
             cell.className = 'grid-cell';
-            const intensity = Math.min(val / 0.18, 1.0);
+            const intensity = Math.min(val / maxShap, 1.0);
             cell.style.backgroundColor = `rgba(56, 189, 248, ${0.15 + intensity * 0.8})`;
             cell.style.color = intensity > 0.4 ? '#ffffff' : '#94a3b8';
-            cell.innerText = val > 0.03 ? val.toFixed(2) : '';
+            cell.innerText = val > 0.01 ? val.toFixed(2) : '';
             shapView.appendChild(cell);
         });
     });
@@ -322,19 +415,36 @@ function renderPredictionResults(res) {
 // Samples & Presets
 // -------------------------------------------------------------------------
 
-async function fetchSamples() {
+async function fetchSamples(taskId = activeTask) {
     try {
-        const response = await fetch('/api/samples');
+        const response = await fetch(`/api/samples?task=${encodeURIComponent(taskId)}`);
         const data = await response.json();
         if (data.status === 'success' && data.samples.length > 0) {
             sampleData = data.samples;
+            renderQuickChips(data.samples);
             renderSamplesList(data.samples);
-            // Auto predict sample 1 initially
             loadSampleIntoCanvas(data.samples[0]);
+        } else {
+            sampleData = [];
+            document.getElementById('quick-chips-container').innerHTML = '<span class="quick-title">No presets</span>';
+            document.getElementById('samples-container').innerHTML = '<div class="loading-spinner">No samples available for this task.</div>';
         }
     } catch (err) {
         console.error('Failed to load samples:', err);
     }
+}
+
+function renderQuickChips(samples) {
+    const container = document.getElementById('quick-chips-container');
+    container.innerHTML = '';
+    samples.forEach((sample, idx) => {
+        const btn = document.createElement('button');
+        btn.className = `quick-chip ${sample.label % 2 === 0 ? 'chip-0' : 'chip-1'}`;
+        btn.title = sample.name;
+        btn.textContent = samples.length <= 6 ? `${sample.label} (${['A', 'B', 'C'][idx % 3]})` : sample.class_name;
+        btn.onclick = () => quickLoadPreset(idx);
+        container.appendChild(btn);
+    });
 }
 
 function renderSamplesList(samples) {
@@ -346,7 +456,7 @@ function renderSamplesList(samples) {
         card.className = 'sample-card';
         card.onclick = () => loadSampleIntoCanvas(sample);
 
-        const badgeClass = sample.label === 0 ? 'zero' : 'one';
+        const badgeClass = sample.label % 2 === 0 ? 'zero' : 'one';
         card.innerHTML = `
             <div class="sample-badge ${badgeClass}">${sample.label}</div>
             <div class="sample-text">
@@ -359,24 +469,25 @@ function renderSamplesList(samples) {
 }
 
 function loadSampleIntoCanvas(sample) {
-    // Switch to Draw tab so user can see it or edit it
     switchInputTab('draw');
 
-    // Draw the 4x3 pixels onto the 280x280 canvas
-    const pixels = sample.pixels; // 12 numbers
+    const pixels = sample.pixels;
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const cellW = canvas.width / 3;
     const cellH = canvas.height / 4;
+    const minP = Math.min(...pixels, 0);
+    const maxP = Math.max(...pixels, 1);
+    const span = Math.max(1e-6, maxP - minP);
 
     for (let r = 0; r < 4; r++) {
         for (let c = 0; c < 3; c++) {
             const idx = r * 3 + c;
-            const lum = Math.round(pixels[idx] * 255);
+            const norm = activeTask === 'mnist_binary' ? pixels[idx] : (pixels[idx] - minP) / span;
+            const lum = Math.round(Math.min(1, Math.max(0, norm)) * 255);
             if (lum > 20) {
                 ctx.fillStyle = `rgb(${lum}, ${lum}, ${lum})`;
-                // Draw rounded rect inside cell for natural stroke feel
                 ctx.beginPath();
                 ctx.roundRect(c * cellW + 12, r * cellH + 12, cellW - 24, cellH - 24, 16);
                 ctx.fill();
@@ -400,18 +511,15 @@ function handleFileUpload(e) {
     reader.onload = (event) => {
         const img = new Image();
         img.onload = () => {
-            // Draw uploaded image to main canvas
             ctx.fillStyle = '#000000';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
             updateMiniThumbnail();
 
-            // Preview
             const preview = document.getElementById('upload-preview');
             preview.src = event.target.result;
-            document.getElementById('upload-preview-wrapper').style.display = 'block';
+            document.getElementById('upload-preview-wrapper').style.display = 'flex';
 
-            // Auto-predict
             predictFromCanvas();
         };
         img.src = event.target.result;
@@ -423,12 +531,90 @@ function predictUploadedImage() {
     predictFromCanvas();
 }
 
-async function fetchModelInfo() {
+async function fetchModelInfo(taskId = activeTask) {
     try {
-        const response = await fetch('/api/model_info');
+        const response = await fetch(`/api/model_info?task=${encodeURIComponent(taskId)}`);
         const info = await response.json();
-        console.log('Qutrit VQC Model Info:', info);
+        if (info.status === 'success') {
+            document.getElementById('badge-params').innerText = `${info.trainable_parameters} Params`;
+            document.getElementById('badge-acc').innerText = `Test Acc: ${info.test_accuracy}`;
+            document.getElementById('spec-params').innerText = `${info.trainable_parameters} Weights (${info.parameter_reduction} less than MLP)`;
+            document.getElementById('spec-feature-mode').innerText = `${info.feature_mode} (12-dim)`;
+            document.getElementById('active-task-summary').innerText =
+                `Active: ${info.title} · ${info.feature_mode} · ${info.trainable_parameters} params · Acc ${info.test_accuracy}`;
+        }
     } catch (e) {
         // silent
     }
+}
+
+// -------------------------------------------------------------------------
+// Benchmarks & Scaling Tab
+// -------------------------------------------------------------------------
+
+async function fetchBenchmarks() {
+    if (benchmarksCache) {
+        renderBenchmarks();
+        return;
+    }
+    try {
+        const response = await fetch('/api/benchmarks');
+        const data = await response.json();
+        if (data.status === 'success') {
+            benchmarksCache = data;
+            renderBenchmarks();
+        }
+    } catch (err) {
+        console.error('Failed to load benchmarks:', err);
+    }
+}
+
+function renderBenchmarks() {
+    if (!benchmarksCache) return;
+    const v2Body = document.getElementById('v2-benchmark-tbody');
+    v2Body.innerHTML = '';
+    (benchmarksCache.v2_summary || []).forEach(row => {
+        const tr = document.createElement('tr');
+        if (row.model.includes('Qutrit')) tr.className = 'quantum-row';
+        tr.innerHTML = `
+            <td>${row.task}</td>
+            <td><strong>${row.model}</strong></td>
+            <td><span class="key-pill">${row.params.toLocaleString()}</span></td>
+            <td>${row.acc_mean.toFixed(2)} ± ${row.acc_std.toFixed(2)}%</td>
+            <td>${row.f1_mean.toFixed(2)} ± ${row.f1_std.toFixed(2)}%</td>
+            <td>${row.n_seeds}</td>
+        `;
+        v2Body.appendChild(tr);
+    });
+    renderScalingTable();
+}
+
+function renderScalingTable() {
+    if (!benchmarksCache) return;
+    const factorFilter = document.getElementById('scaling-factor-filter').value;
+    const datasetFilter = document.getElementById('scaling-dataset-filter').value;
+    const tbody = document.getElementById('scaling-tbody');
+    tbody.innerHTML = '';
+
+    const rows = (benchmarksCache.scaling_groups || []).filter(r =>
+        (factorFilter === 'ALL' || r.factor === factorFilter) &&
+        (datasetFilter === 'ALL' || r.dataset === datasetFilter)
+    );
+
+    rows.forEach(r => {
+        const tr = document.createElement('tr');
+        if (r.model.includes('Qutrit')) tr.className = 'quantum-row';
+        tr.innerHTML = `
+            <td>${r.factor}</td>
+            <td>${r.dataset}</td>
+            <td><strong>${r.model}</strong></td>
+            <td>${r.n_train}</td>
+            <td>${r.epochs}</td>
+            <td>${r.acc_mean.toFixed(2)} ± ${r.acc_std.toFixed(2)}%</td>
+            <td>${r.f1_mean.toFixed(2)} ± ${r.f1_std.toFixed(2)}%</td>
+            <td>${r.time_mean}s</td>
+            <td>${r.n_seeds}</td>
+        `;
+        tbody.appendChild(tr);
+    });
 }

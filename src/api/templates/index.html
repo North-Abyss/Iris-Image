@@ -4,13 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Iris-Image | Direct Pixel Ternary Qutrit VQC</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚛️</text></svg>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
-    
+
     <!-- Universal UI Themes Engine by Yuvanesh KS (@North-Abyss) -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/North-Abyss/ui-themes@main/dist/universal-themes.min.css">
-    
+
     <!-- Application Stylesheet mapped to Universal Theme Tokens -->
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
 </head>
@@ -22,11 +23,21 @@
                 <div class="brand-icon">⚛️</div>
                 <div class="brand-info">
                     <h1>Iris-Image</h1>
-                    <p class="tagline">Direct Pixel Ternary Encoding & Qutrit VQC Studio</p>
+                    <p class="tagline">Direct Pixel Ternary Encoding &amp; Qutrit VQC Studio</p>
                 </div>
             </div>
-            
+
             <div class="header-badges">
+                <!-- Task / Benchmark Switcher -->
+                <div class="theme-switcher" title="Select Test Suite / Dataset">
+                    <span class="theme-icon">🧪</span>
+                    <select id="task-select" onchange="switchTask(this.value)" class="theme-dropdown">
+                        <option value="mnist_binary" selected>Binary MNIST (0 vs 1)</option>
+                        <option value="mnist_multiclass">10-Class MNIST (0–9)</option>
+                        <option value="fashion_multiclass">10-Class Fashion-MNIST</option>
+                    </select>
+                </div>
+
                 <!-- Theme Switcher Selector -->
                 <div class="theme-switcher">
                     <span class="theme-icon">🎨</span>
@@ -40,9 +51,9 @@
 
                 <span class="badge badge-qutrit">Qutrit d=3</span>
                 <span class="badge badge-wires">8 Wires</span>
-                <span class="badge badge-params">72 Params</span>
-                <span class="badge badge-acc">98.75% Acc</span>
-                
+                <span class="badge badge-params" id="badge-params">72 Params</span>
+                <span class="badge badge-acc" id="badge-acc">Test Acc: --</span>
+
                 <a href="https://github.com/North-Abyss/Iris-Image" target="_blank" class="github-btn" title="View Source on GitHub">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
@@ -52,22 +63,31 @@
             </div>
         </header>
 
-        <!-- Main Workspace -->
-        <main class="main-layout">
-            
+        <!-- Top-Level Mode Switcher -->
+        <nav class="mode-bar">
+            <div class="tactile-tabs mode-tabs">
+                <button class="tactile-tab active" data-mode="studio" onclick="switchAppMode('studio')">🔬 Live Inference Studio</button>
+                <button class="tactile-tab" data-mode="benchmarks" onclick="switchAppMode('benchmarks')">📊 Benchmarks &amp; Scaling (3-Seed)</button>
+            </div>
+            <span class="mode-status" id="active-task-summary">Active: Binary MNIST (0 vs 1) · bilinear 4×3 · 72 params</span>
+        </nav>
+
+        <!-- Mode 1: Live Inference Studio -->
+        <main class="main-layout" id="view-studio">
+
             <!-- Left Column: Input Studio (Beveled Tactile Unit) -->
             <section class="tactile-unit input-studio">
                 <div class="unit-bezel">
                     <div class="panel-header">
                         <h2>Input Console</h2>
                         <div class="tactile-tabs">
-                            <button class="tactile-tab active" data-tab="draw" onclick="switchInputTab('draw')">✏️ Draw Digit</button>
+                            <button class="tactile-tab active" data-tab="draw" onclick="switchInputTab('draw')">✏️ Draw</button>
                             <button class="tactile-tab" data-tab="samples" onclick="switchInputTab('samples')">🖼️ Presets</button>
                             <button class="tactile-tab" data-tab="upload" onclick="switchInputTab('upload')">📤 Upload</button>
                         </div>
                     </div>
 
-                    <!-- Tab 1: Draw Digit -->
+                    <!-- Tab 1: Draw -->
                     <div id="tab-draw" class="tab-pane active">
                         <div class="recessed-lcd-screen canvas-frame">
                             <div class="lcd-header">
@@ -91,13 +111,8 @@
                         <!-- 1-Click Quick Presets on the Canvas -->
                         <div class="recessed-well quick-presets-bar">
                             <span class="quick-title">⚡ Quick Presets:</span>
-                            <div class="quick-chips">
+                            <div class="quick-chips" id="quick-chips-container">
                                 <button class="quick-chip chip-0" onclick="quickLoadPreset(0)">0 (A)</button>
-                                <button class="quick-chip chip-0" onclick="quickLoadPreset(1)">0 (B)</button>
-                                <button class="quick-chip chip-0" onclick="quickLoadPreset(2)">0 (C)</button>
-                                <button class="quick-chip chip-1" onclick="quickLoadPreset(3)">1 (A)</button>
-                                <button class="quick-chip chip-1" onclick="quickLoadPreset(4)">1 (B)</button>
-                                <button class="quick-chip chip-1" onclick="quickLoadPreset(5)">1 (C)</button>
                             </div>
                         </div>
 
@@ -110,9 +125,9 @@
                         </div>
                     </div>
 
-                    <!-- Tab 2: MNIST Presets -->
+                    <!-- Tab 2: Presets -->
                     <div id="tab-samples" class="tab-pane">
-                        <p class="tab-desc">Select authentic MNIST digit test benchmarks:</p>
+                        <p class="tab-desc" id="samples-tab-desc">Select authentic held-out test samples:</p>
                         <div class="samples-grid" id="samples-container">
                             <div class="loading-spinner">Loading authentic test samples...</div>
                         </div>
@@ -122,13 +137,13 @@
                     <div id="tab-upload" class="tab-pane">
                         <div class="upload-dropzone recessed-well" id="dropzone" onclick="document.getElementById('file-input').click()">
                             <div class="upload-icon">💾</div>
-                            <h3>Load Digit Bitmap</h3>
-                            <p class="upload-sub">Drop PNG/JPG handwritten digit files</p>
+                            <h3>Load Test Image Bitmap</h3>
+                            <p class="upload-sub">Click or drop PNG/JPG image files (28×28 or any size)</p>
                             <input type="file" id="file-input" accept="image/*" style="display:none;" onchange="handleFileUpload(event)">
                         </div>
-                        <div id="upload-preview-wrapper" style="display:none; text-align:center; margin-top:16px;">
-                            <img id="upload-preview" class="recessed-well" style="width:130px; height:130px; padding:6px; object-fit:contain;" alt="Uploaded Preview">
-                            <button class="calc-btn calc-btn-primary" style="margin-top:12px;" onclick="predictUploadedImage()">⚡ RUN INFERENCE</button>
+                        <div id="upload-preview-wrapper" class="upload-preview-wrapper" style="display:none;">
+                            <img id="upload-preview" class="recessed-well upload-preview-img" alt="Uploaded Preview">
+                            <button class="calc-btn calc-btn-primary" onclick="predictUploadedImage()">⚡ RUN INFERENCE</button>
                         </div>
                     </div>
 
@@ -136,11 +151,15 @@
                     <div class="recessed-well telemetry-specs">
                         <div class="spec-row">
                             <span>Ansatz Topology:</span>
-                            <strong>3 Layers · 8 Wires · CSUM Ring</strong>
+                            <strong>3 Layers · 8 Wires · TAdd Ring</strong>
                         </div>
                         <div class="spec-row">
                             <span>Parameter Footprint:</span>
-                            <strong class="highlight-amber">72 Weights (97.58% less than MLP)</strong>
+                            <strong class="highlight-amber" id="spec-params">72 Weights</strong>
+                        </div>
+                        <div class="spec-row">
+                            <span>Feature Mode:</span>
+                            <strong id="spec-feature-mode">bilinear (4×3)</strong>
                         </div>
                         <div class="spec-row">
                             <span>Quantum State Space:</span>
@@ -153,43 +172,24 @@
             <!-- Right Column: Visual Pipeline & Results (Digital Readout Unit) -->
             <section class="tactile-unit output-studio">
                 <div class="unit-bezel">
-                    
+
                     <!-- Hero Display: Recessed LCD Digital Readout -->
                     <div class="recessed-lcd-screen hero-readout">
                         <div class="lcd-header">
                             <span class="lcd-indicator">● QUANTUM INFERENCE READOUT</span>
-                            <span class="lcd-latency" id="latency-text">14.2 ms</span>
+                            <span class="lcd-latency" id="latency-text">0.0 ms</span>
                         </div>
-                        
+
                         <div class="readout-body">
-                            <div class="lcd-big-digit" id="predicted-badge">0</div>
+                            <div class="lcd-big-digit" id="predicted-badge">-</div>
                             <div class="readout-details">
-                                <h3 id="predicted-title">Digit 0</h3>
-                                <p id="predicted-desc">Hollow Loop Contour Detected</p>
+                                <h3 id="predicted-title">Awaiting Input</h3>
+                                <p id="predicted-desc">Select a preset or draw on the canvas</p>
                             </div>
                         </div>
 
-                        <!-- Dual Segmented Confidence Meters -->
-                        <div class="lcd-meters">
-                            <div class="meter-channel">
-                                <div class="meter-label">
-                                    <span>P(Digit 0)</span>
-                                    <strong id="conf-0-text">98.8%</strong>
-                                </div>
-                                <div class="meter-bar-track">
-                                    <div class="meter-bar-fill fill-digit-0" id="conf-0-bar" style="width: 98.8%;"></div>
-                                </div>
-                            </div>
-                            <div class="meter-channel">
-                                <div class="meter-label">
-                                    <span>P(Digit 1)</span>
-                                    <strong id="conf-1-text">1.2%</strong>
-                                </div>
-                                <div class="meter-bar-track">
-                                    <div class="meter-bar-fill fill-digit-1" id="conf-1-bar" style="width: 1.2%;"></div>
-                                </div>
-                            </div>
-                        </div>
+                        <!-- Dynamic Class Probability Meters -->
+                        <div class="lcd-meters" id="prob-meters-container"></div>
                     </div>
 
                     <!-- 4-Stage Visual Quantum Pipeline -->
@@ -200,7 +200,6 @@
                         </div>
 
                         <div class="pipeline-stages recessed-well">
-                            <!-- Stage 1 -->
                             <div class="stage-step">
                                 <span class="stage-num">01</span>
                                 <h4>Input Canvas</h4>
@@ -212,19 +211,17 @@
 
                             <div class="stage-arrow">→</div>
 
-                            <!-- Stage 2 -->
                             <div class="stage-step">
                                 <span class="stage-num">02</span>
-                                <h4>Downsampled</h4>
+                                <h4 id="stage2-title">Downsampled</h4>
                                 <div class="stage-display recessed-well">
                                     <div id="downsampled-grid-view" class="grid-4x3"></div>
                                 </div>
-                                <span class="stage-dim">4 × 3 (12 Pixels)</span>
+                                <span class="stage-dim" id="stage2-dim">4 × 3 (12 Features)</span>
                             </div>
 
                             <div class="stage-arrow">→</div>
 
-                            <!-- Stage 3 -->
                             <div class="stage-step">
                                 <span class="stage-num">03</span>
                                 <h4>Binarized</h4>
@@ -236,7 +233,6 @@
 
                             <div class="stage-arrow">→</div>
 
-                            <!-- Stage 4 -->
                             <div class="stage-step highlight-stage">
                                 <span class="stage-num highlight-amber">04</span>
                                 <h4>8-Trit Register</h4>
@@ -251,7 +247,7 @@
                             <span class="callout-icon">📐</span>
                             <div>
                                 <strong>Lossless Radix Proof: 2³ = 8 &lt; 3² = 9</strong>
-                                <p>12 binary pixels compress cleanly into 8 ternary trits (33.33% physical wire reduction with zero loss).</p>
+                                <p>12 binary features compress cleanly into 8 ternary trits (33.33% physical wire reduction with zero loss).</p>
                             </div>
                         </div>
                     </div>
@@ -260,7 +256,7 @@
                     <div class="tactile-card comparison-card">
                         <div class="card-header">
                             <h3>Quantum vs. Classical Baselines</h3>
-                            <span class="badge badge-acc">Empirical Benchmark</span>
+                            <span class="badge badge-acc">Live Checkpoint Comparison</span>
                         </div>
                         <div class="recessed-well table-container">
                             <table class="hardware-table">
@@ -270,46 +266,10 @@
                                         <th>Architecture</th>
                                         <th>Parameters</th>
                                         <th>Pred</th>
-                                        <th>P(1)</th>
+                                        <th>Confidence</th>
                                     </tr>
                                 </thead>
-                                <tbody id="comparison-tbody">
-                                    <tr class="quantum-row">
-                                        <td><strong>★ Qutrit VQC (Ours)</strong></td>
-                                        <td>3 Layers, 8 Wires</td>
-                                        <td><span class="key-pill key-highlight">72</span></td>
-                                        <td id="q-pred-val">-</td>
-                                        <td id="q-conf-val">-</td>
-                                    </tr>
-                                    <tr>
-                                        <td>Classical MLP</td>
-                                        <td>64-32 Dense</td>
-                                        <td><span class="key-pill">2,977</span></td>
-                                        <td id="mlp-pred-val">-</td>
-                                        <td id="mlp-conf-val">-</td>
-                                    </tr>
-                                    <tr>
-                                        <td>SVM (RBF)</td>
-                                        <td>RBF Kernel</td>
-                                        <td><span class="key-pill">~1,200</span></td>
-                                        <td id="svm-pred-val">-</td>
-                                        <td id="svm-conf-val">-</td>
-                                    </tr>
-                                    <tr>
-                                        <td>Random Forest</td>
-                                        <td>100 Estimators</td>
-                                        <td><span class="key-pill">~1,500</span></td>
-                                        <td id="rf-pred-val">-</td>
-                                        <td id="rf-conf-val">-</td>
-                                    </tr>
-                                    <tr>
-                                        <td>XGBoost</td>
-                                        <td>Boosted Trees</td>
-                                        <td><span class="key-pill">~1,800</span></td>
-                                        <td id="xgb-pred-val">-</td>
-                                        <td id="xgb-conf-val">-</td>
-                                    </tr>
-                                </tbody>
+                                <tbody id="comparison-tbody"></tbody>
                             </table>
                         </div>
                     </div>
@@ -317,7 +277,7 @@
                     <!-- Quantum SHAP Explainability -->
                     <div class="tactile-card shap-card">
                         <div class="card-header">
-                            <h3>Quantum SHAP Spatial Attribution</h3>
+                            <h3>Quantum Perturbation Attribution</h3>
                             <span class="badge badge-qutrit">Explainable AI</span>
                         </div>
                         <div class="recessed-well shap-body">
@@ -325,10 +285,10 @@
                                 <div id="shap-grid-view" class="grid-4x3 shap-grid"></div>
                             </div>
                             <div class="shap-explanation">
-                                <strong>Decision Boundary Attribution:</strong>
-                                <ul>
-                                    <li><strong>Central Column (Pixels 1, 4, 7, 10):</strong> Dominant trigger for <em>Digit 1</em> vertical stroke ($|\phi_i| > 0.16$).</li>
-                                    <li><strong>Perimeter Boundary:</strong> Captures the hollow loop contour of <em>Digit 0</em>.</li>
+                                <strong>Live Feature Sensitivity:</strong>
+                                <ul id="shap-explanation-list">
+                                    <li><strong>Perturbation Sensitivity:</strong> Measures |P(y) − P(y | feature<sub>i</sub> masked)| across all 12 inputs.</li>
+                                    <li><strong>Active Topology:</strong> Highlights which spatial pixels or 2D-DCT modes drive the Qutrit VQC output.</li>
                                 </ul>
                             </div>
                         </div>
@@ -337,6 +297,75 @@
                 </div>
             </section>
         </main>
+
+        <!-- Mode 2: Benchmarks & Scaling Results -->
+        <section class="benchmarks-layout" id="view-benchmarks" style="display:none;">
+            <div class="tactile-unit">
+                <div class="unit-bezel">
+                    <div class="panel-header">
+                        <h2>3-Seed v2 Benchmark Matrix (CI Run 49575598980)</h2>
+                        <span class="badge badge-acc">Seeds: 42, 123, 2027</span>
+                    </div>
+                    <div class="recessed-well table-container">
+                        <table class="hardware-table">
+                            <thead>
+                                <tr>
+                                    <th>Task</th>
+                                    <th>Model</th>
+                                    <th>Params</th>
+                                    <th>Accuracy (mean ± std)</th>
+                                    <th>Macro-F1 / F1</th>
+                                    <th>Seeds</th>
+                                </tr>
+                            </thead>
+                            <tbody id="v2-benchmark-tbody">
+                                <tr><td colspan="6">Loading v2 benchmark matrix...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tactile-unit">
+                <div class="unit-bezel">
+                    <div class="panel-header">
+                        <h2>Controlled One-Factor Scaling Sweep (CI Runs 49726929886 &amp; 49800486992)</h2>
+                        <div class="filter-bar">
+                            <select id="scaling-factor-filter" class="theme-dropdown filter-select" onchange="renderScalingTable()">
+                                <option value="ALL">All Factors (S &amp; E)</option>
+                                <option value="S">Factor S (Samples &amp; Steps)</option>
+                                <option value="E">Factor E (Epochs)</option>
+                            </select>
+                            <select id="scaling-dataset-filter" class="theme-dropdown filter-select" onchange="renderScalingTable()">
+                                <option value="ALL">All Datasets</option>
+                                <option value="fashion_multiclass">Fashion-MNIST (10-Cls)</option>
+                                <option value="mnist_multiclass">MNIST (10-Cls)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="recessed-well table-container">
+                        <table class="hardware-table">
+                            <thead>
+                                <tr>
+                                    <th>Factor</th>
+                                    <th>Dataset</th>
+                                    <th>Model</th>
+                                    <th>N_train</th>
+                                    <th>Epochs</th>
+                                    <th>Accuracy (mean ± std)</th>
+                                    <th>Macro-F1</th>
+                                    <th>TrainTime</th>
+                                    <th>Seeds</th>
+                                </tr>
+                            </thead>
+                            <tbody id="scaling-tbody">
+                                <tr><td colspan="9">Loading 56 scaling groups...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
     </div>
 
     <script src="{{ url_for('static', filename='script.js') }}"></script>

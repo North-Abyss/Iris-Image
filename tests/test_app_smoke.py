@@ -131,6 +131,37 @@ class AppSmoke(unittest.TestCase):
         self.assertEqual(len(payload["trit_vector"]), 8)
         self.assertIn("raw_prob", payload)
 
+    def test_tasks_and_benchmarks_endpoints(self):
+        tasks_resp = self.client.get("/api/tasks")
+        self.assertEqual(tasks_resp.status_code, 200)
+        tasks_payload = tasks_resp.get_json()
+        self.assertEqual(tasks_payload.get("status"), "success")
+        task_ids = {t["id"] for t in tasks_payload["tasks"]}
+        self.assertEqual(task_ids, {"mnist_binary", "mnist_multiclass", "fashion_multiclass"})
+
+        bench_resp = self.client.get("/api/benchmarks")
+        self.assertEqual(bench_resp.status_code, 200)
+        bench_payload = bench_resp.get_json()
+        self.assertEqual(bench_payload.get("status"), "success")
+        self.assertEqual(len(bench_payload["scaling_groups"]), 56)
+
+    def test_multiclass_fashion_and_mnist_if_present(self):
+        tasks_payload = self.client.get("/api/tasks").get_json()
+        loaded = {t["id"] for t in tasks_payload["tasks"] if t["loaded"]}
+        for task in ("mnist_multiclass", "fashion_multiclass"):
+            if task not in loaded:
+                continue
+            resp = self.client.post(
+                "/predict_image",
+                json={"image": _png_data_url(_fixture("ring")), "task": task},
+            )
+            self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True)[:300])
+            payload = resp.get_json()
+            self.assertEqual(payload["num_classes"], 10)
+            self.assertEqual(len(payload["class_probs"]), 10)
+            self.assertEqual(payload["metrics"]["quantum_params"], 242)
+            self.assertEqual(len(payload["trit_vector"]), 8)
+
 
 if __name__ == "__main__":
     unittest.main()
